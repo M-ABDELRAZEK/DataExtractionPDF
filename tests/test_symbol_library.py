@@ -91,6 +91,57 @@ def test_draft_switchgear_symbols_are_separate_from_approved_legend_set():
         assert {point.name for point in points} == {"t1", "t2"}
 
 
+def test_draft_fuse_and_withdrawable_breaker_have_original_review_geometry():
+    doc, _ = build_symbol_library(DRAFT_SWITCHGEAR)
+    fuse_lines = list(
+        doc.blocks["draft-fuse"].query("LINE")
+    )
+    assert any(
+        math.isclose(line.dxf.start.x, 0)
+        and math.isclose(line.dxf.end.x, 0)
+        and {line.dxf.start.y, line.dxf.end.y} == {-20, 20}
+        for line in fuse_lines
+    )
+
+    def has_segment(lines, first: tuple[float, float], second: tuple[float, float]) -> bool:
+        return any(
+            (
+                (line.dxf.start.x, line.dxf.start.y) == pytest.approx(first)
+                and (line.dxf.end.x, line.dxf.end.y) == pytest.approx(second)
+            )
+            or (
+                (line.dxf.start.x, line.dxf.start.y) == pytest.approx(second)
+                and (line.dxf.end.x, line.dxf.end.y) == pytest.approx(first)
+            )
+            for line in lines
+        )
+
+    rectangle_segments = [
+        ((-5, -5), (5, -5)),
+        ((5, -5), (5, 5)),
+        ((5, 5), (-5, 5)),
+        ((-5, 5), (-5, -5)),
+    ]
+    assert all(
+        has_segment(fuse_lines, first, second)
+        for first, second in rectangle_segments
+    )
+
+    breaker_lines = list(
+        doc.blocks["draft-withdrawable-circuit-breaker"].query("LINE")
+    )
+    chevron_segments = [
+        ((-11, 4), (-15, 0)),
+        ((-15, 0), (-11, -4)),
+        ((11, 4), (15, 0)),
+        ((15, 0), (11, -4)),
+    ]
+    assert all(
+        has_segment(breaker_lines, first, second)
+        for first, second in chevron_segments
+    )
+
+
 def test_catalogue_contains_each_block_and_marks_every_connection_point():
     doc, symbols = build_catalogue(LEGEND)
     space = doc.modelspace()

@@ -185,8 +185,8 @@ templates live in the separate `draft-switchgear` set:
 
 | Symbol | Purpose and distinction |
 |---|---|
-| `draft-withdrawable-circuit-breaker` | Original breaker body with withdrawable carriage rails; not the ordinary CB symbol |
-| `draft-fuse` | Original inline fuse diamond |
+| `draft-withdrawable-circuit-breaker` | Original breaker body with draw-out chevrons on both sides; not the ordinary CB symbol |
+| `draft-fuse` | Original inline fuse rectangle with a conductor through it |
 | `draft-isolating-link` | Original removable-link blade and pivot; not a disconnector substitute |
 
 A three-winding transformer symbol is still missing. Proposed original design:
@@ -211,7 +211,9 @@ This writes one editable DXF per template to
 This generated-output directory is ignored by git and can be recreated.
 Each device is an `INSERT` with its non-empty block definition embedded in the
 same DXF; named connection points are restored on imported blocks. Wires meet
-those connection points, every tap has a dot, and each device has a role label.
+those connection points, tap points are filled dots, and each device has a role
+label. Preview layout checks keep symbol and label extents separate and route
+wires clear of them.
 The output also contains a DRAFT title and visible TBD placeholders/list where
 the template has unresolved optional slots. Missing or empty symbol blocks
 stop generation with an error. These generated preview files may be recreated;

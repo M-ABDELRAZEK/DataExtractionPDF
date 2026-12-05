@@ -132,7 +132,10 @@
           { "id": "transformer_hv_es", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
         ] },
         { "kind": "tap", "id": "vt_tap", "branches": [
-          { "id": "transformer_hv_vt", "symbol": "legend-voltage-transformer", "terminal": "t1", "side": "right" }
+          { "id": "transformer_hv_vt", "side": "right", "devices": [
+            { "id": "transformer_hv_vt_isolating_link", "symbol": "draft-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
+            { "id": "transformer_hv_vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
+          ] }
         ] },
         { "kind": "device", "id": "sf6_air_bushing", "symbol": "legend-sf6-air-bushing", "inner_terminal": "t1", "outer_terminal": "t2" },
         { "kind": "tap", "id": "surge_arrester_tap", "branches": [

@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 
 import ezdxf
+from ezdxf import bbox
 import pytest
 
 from cad.bay_templates import (
@@ -81,6 +82,18 @@ def test_line_template_path_and_branch_anchors_match_the_approved_draft_order():
     )
     assert template["selector"]["earthing_branch"]["slot"] == "selector_es.presence"
     assert template["selector"]["join_node"] == "selector_join"
+
+
+def test_transformer_hv_vt_branch_has_an_isolating_link_before_the_vt():
+    template = _template("gis-double-bus-draft", "transformer_hv")
+    vt_tap = next(item for item in template["path"] if item.get("id") == "vt_tap")
+    assert [
+        (device["id"], device["symbol"])
+        for device in vt_tap["branches"][0]["devices"]
+    ] == [
+        ("transformer_hv_vt_isolating_link", "draft-isolating-link"),
+        ("transformer_hv_vt", "legend-voltage-transformer"),
+    ]
 
 
 def test_cable_transformer_and_outgoing_sequences_keep_separate_transformer_and_taps():
@@ -372,6 +385,7 @@ EXPECTED_PREVIEW_BLOCKS = {
         "legend-circuit-breaker",
         "legend-current-transformer",
         "legend-earthing-switch",
+        "draft-isolating-link",
         "legend-voltage-transformer",
         "legend-sf6-air-bushing",
         "legend-surge-arrester",
@@ -480,13 +494,19 @@ def test_each_saved_preview_has_expected_blocks_connections_and_tap_dots(tmp_pat
         assert all(
             find_label_match(index, set()) for index in range(len(inserts))
         ), path.name
-        assert len(
-            doc.modelspace().query("CIRCLE[layer=='SLD_TAPS']")
-        ) == EXPECTED_PREVIEW_TAP_COUNTS[path.name], path.name
+        tap_hatches = list(doc.modelspace().query("HATCH[layer=='SLD_TAPS']"))
+        assert len(tap_hatches) == EXPECTED_PREVIEW_TAP_COUNTS[path.name], path.name
+        assert not doc.modelspace().query("CIRCLE[layer=='SLD_TAPS']"), path.name
+        for hatch in tap_hatches:
+            assert hatch.has_solid_fill, path.name
+            assert len(hatch.paths) == 1
+            assert len(hatch.paths[0].edges) == 1
+            assert hatch.paths[0].edges[0].type == 2
         for insert in inserts:
             assert insert.dxf.name in doc.blocks, (path.name, insert.dxf.name)
             assert len(doc.blocks[insert.dxf.name]) > 0, (path.name, insert.dxf.name)
         _assert_saved_preview_connections(doc)
+        _assert_no_preview_overlaps(doc)
 
 
 def _assert_saved_preview_connections(doc):
@@ -510,8 +530,11 @@ def _assert_saved_preview_connections(doc):
                 (insert.dxf.insert.x + x, insert.dxf.insert.y + y)
             )
     tap_points = [
-        (circle.dxf.center.x, circle.dxf.center.y)
-        for circle in space.query("CIRCLE[layer=='SLD_TAPS']")
+        (edge.center.x, edge.center.y)
+        for hatch in space.query("HATCH[layer=='SLD_TAPS']")
+        for path in hatch.paths
+        for edge in path.edges
+        if edge.type == 2
     ]
     bus_points = [
         (point.dxf.location.x, point.dxf.location.y)
@@ -554,6 +577,155 @@ def _assert_saved_preview_connections(doc):
         ), (
             f"unconnected device connection point: {point}"
         )
+
+
+EXPECTED_PREVIEW_END_LABELS = {
+    "gis-double-bus-draft--line-overhead.dxf": "LINE",
+    "gis-double-bus-draft--line-cable.dxf": "LINE",
+    "gis-double-bus-draft--transformer_hv.dxf": "TRANSFORMER",
+    "gis-double-bus-draft--bus_coupler.dxf": "BUS B",
+    "gis-double-bus-draft--section_link-breaker.dxf": "SECTION TO",
+    "gis-double-bus-draft--section_link-disconnector.dxf": "SECTION TO",
+    "outgoing-switchgear-draft--transformer_lv.dxf": "TRANSFORMER",
+    "outgoing-switchgear-draft--outgoing.dxf": "CABLE",
+    "outgoing-switchgear-draft--section_link-breaker.dxf": "SECTION TO",
+}
+
+
+def test_preview_connection_labels_match_each_template(tmp_path):
+    for path in generate_template_previews(tmp_path):
+        if path.name == "transformer-two-winding-draft.dxf":
+            continue
+        doc = ezdxf.readfile(path)
+        start_labels = {
+            text.dxf.text
+            for text in doc.modelspace().query("TEXT[layer=='SLD_TEXT']")
+        }
+        expected_start = (
+            "SECTION FROM"
+            if "section_link" in path.name
+            else "BUS A"
+            if "bus_coupler" in path.name
+            else "BUS CONNECTION"
+        )
+        assert expected_start in start_labels, path.name
+        external_labels = {
+            text.dxf.text
+            for text in doc.modelspace().query("TEXT[layer=='SLD_EXTERNAL_LABEL']")
+        }
+        if path.name in EXPECTED_PREVIEW_END_LABELS:
+            assert external_labels == {EXPECTED_PREVIEW_END_LABELS[path.name]}, path.name
+        elif "bus_vt" in path.name:
+            assert not external_labels, path.name
+
+
+def _entity_bounds(entity):
+    extents = bbox.extents([entity])
+    return (
+        extents.extmin.x,
+        extents.extmin.y,
+        extents.extmax.x,
+        extents.extmax.y,
+    )
+
+
+def _bounds_overlap(first, second, clearance=0.0):
+    return (
+        first[0] < second[2] - clearance
+        and second[0] < first[2] - clearance
+        and first[1] < second[3] - clearance
+        and second[1] < first[3] - clearance
+    )
+
+
+def _line_crosses_bounds(line, bounds, clearance=0.05):
+    start, end = line.dxf.start, line.dxf.end
+    if math.isclose(start.y, end.y, abs_tol=1e-8):
+        return (
+            bounds[1] + clearance < start.y < bounds[3] - clearance
+            and max(min(start.x, end.x), bounds[0])
+            < min(max(start.x, end.x), bounds[2]) - clearance
+        )
+    if math.isclose(start.x, end.x, abs_tol=1e-8):
+        return (
+            bounds[0] + clearance < start.x < bounds[2] - clearance
+            and max(min(start.y, end.y), bounds[1])
+            < min(max(start.y, end.y), bounds[3]) - clearance
+        )
+    pytest.fail("preview contains a non-orthogonal wire")
+
+
+def _assert_no_preview_overlaps(doc):
+    space = doc.modelspace()
+    symbols = list(space.query("INSERT"))
+    labels = list(space.query("TEXT"))
+    wires = list(space.query("LINE[layer=='SLD_WIRES']"))
+    symbol_bounds = [_entity_bounds(symbol) for symbol in symbols]
+    label_bounds = [_entity_bounds(label) for label in labels]
+
+    for index, first in enumerate(symbol_bounds):
+        for second in symbol_bounds[index + 1 :]:
+            assert not _bounds_overlap(first, second), "symbol bounding boxes overlap"
+        for label_box in label_bounds:
+            assert not _bounds_overlap(first, label_box), "symbol overlaps a label"
+
+    for index, first in enumerate(label_bounds):
+        for second in label_bounds[index + 1 :]:
+            assert not _bounds_overlap(first, second), "label bounding boxes overlap"
+
+    for wire in wires:
+        for symbol_box in symbol_bounds:
+            assert not _line_crosses_bounds(wire, symbol_box), (
+                "wire crosses a symbol bounding box"
+            )
+        for label_box in label_bounds:
+            assert not _line_crosses_bounds(wire, label_box), "wire crosses a label"
+
+    for index, first in enumerate(wires):
+        for second in wires[index + 1 :]:
+            assert not _wire_segments_overlap(first, second), "wire segments overlap"
+
+
+def _wire_segments_overlap(first, second):
+    a, b = first.dxf.start, first.dxf.end
+    c, d = second.dxf.start, second.dxf.end
+    eps = 1e-6
+    first_horizontal = math.isclose(a.y, b.y, abs_tol=eps)
+    second_horizontal = math.isclose(c.y, d.y, abs_tol=eps)
+    if first_horizontal == second_horizontal:
+        same_axis = (
+            math.isclose(a.y, c.y, abs_tol=eps)
+            if first_horizontal
+            else math.isclose(a.x, c.x, abs_tol=eps)
+        )
+        if not same_axis:
+            return False
+        first_range = sorted((a.x, b.x) if first_horizontal else (a.y, b.y))
+        second_range = sorted((c.x, d.x) if second_horizontal else (c.y, d.y))
+        return min(first_range[1], second_range[1]) - max(
+            first_range[0], second_range[0]
+        ) > eps
+
+    horizontal, vertical = (
+        (first, second) if first_horizontal else (second, first)
+    )
+    h0, h1 = horizontal.dxf.start, horizontal.dxf.end
+    v0, v1 = vertical.dxf.start, vertical.dxf.end
+    point = (v0.x, h0.y)
+    in_horizontal = (
+        min(h0.x, h1.x) - eps <= point[0] <= max(h0.x, h1.x) + eps
+    )
+    in_vertical = (
+        min(v0.y, v1.y) - eps <= point[1] <= max(v0.y, v1.y) + eps
+    )
+    if not (in_horizontal and in_vertical):
+        return False
+    first_endpoints = {(a.x, a.y), (b.x, b.y)}
+    second_endpoints = {(c.x, c.y), (d.x, d.y)}
+    return not (
+        any(math.dist(point, endpoint) <= eps for endpoint in first_endpoints)
+        and any(math.dist(point, endpoint) <= eps for endpoint in second_endpoints)
+    )
 
 
 def _assert_block_connection_points_touch_wires_or_adjacent_symbols(doc):

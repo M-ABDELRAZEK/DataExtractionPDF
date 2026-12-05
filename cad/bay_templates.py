@@ -14,6 +14,7 @@ import threading
 from typing import Any
 
 import ezdxf
+from ezdxf import bbox
 from ezdxf.addons import Importer
 
 from cad.station_model import StationModelError, validate_station_model
@@ -31,7 +32,10 @@ TRANSFORMER_TEMPLATES_DIR = PROJECT_ROOT / "assets" / "bay_templates" / "transfo
 PREVIEW_DIR = PROJECT_ROOT / "assets" / "bay_templates" / "previews"
 TEMPLATE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 PRESENCE_VALUES = frozenset({"present", "absent", "TBD"})
+ROLE_LABEL_APPID = "SLD_ROLE_LABEL"
 _EPSILON = 1e-8
+_TAP_SPACING = 60.0
+_BRANCH_OFFSET = 100.0
 _PREVIEW_METADATA_LOCK = threading.Lock()
 
 SymbolLibraries = Any
@@ -602,7 +606,7 @@ def _device_label(
     *,
     detail: str | None = None,
     location: tuple[float, float] | None = None,
-) -> None:
+) -> Any:
     label = role.replace("_", " ").upper()
     if detail:
         label = f"{label} | {detail}"
@@ -611,7 +615,7 @@ def _device_label(
             location = (insert[0] + 8.0, insert[1] + 14.0)
         else:
             location = (insert[0] + 19.0, insert[1] - 2.0)
-    space.add_text(
+    return space.add_text(
         label,
         dxfattribs={
             "layer": "SLD_DEVICE_LABEL",
@@ -634,14 +638,137 @@ def _add_preview_blockref(
     label_location: tuple[float, float] | None = None,
 ) -> None:
     _ensure_preview_block(space.doc, libraries, symbol)
-    space.add_blockref(
+    blockref = space.add_blockref(
         symbol,
         insert,
         dxfattribs={"layer": layer, "rotation": rotation},
     )
-    _device_label(
+    if not space.doc.appids.has_entry(ROLE_LABEL_APPID):
+        space.doc.appids.add(ROLE_LABEL_APPID)
+    label = _device_label(
         space, role, insert, rotation, detail=detail, location=label_location
     )
+    label.set_xdata(ROLE_LABEL_APPID, [(1000, blockref.dxf.handle)])
+
+
+def _entity_bounds(entity: Any) -> tuple[float, float, float, float]:
+    extents = bbox.extents([entity])
+    return (
+        extents.extmin.x,
+        extents.extmin.y,
+        extents.extmax.x,
+        extents.extmax.y,
+    )
+
+
+def _bounds_overlap(
+    first: tuple[float, float, float, float],
+    second: tuple[float, float, float, float],
+) -> bool:
+    return (
+        first[0] < second[2] - _EPSILON
+        and second[0] < first[2] - _EPSILON
+        and first[1] < second[3] - _EPSILON
+        and second[1] < first[3] - _EPSILON
+    )
+
+
+def _line_crosses_bounds(
+    line: Any, bounds: tuple[float, float, float, float]
+) -> bool:
+    clearance = 0.05
+    start = line.dxf.start
+    end = line.dxf.end
+    if math.isclose(start.y, end.y, abs_tol=_EPSILON):
+        return (
+            bounds[1] + clearance < start.y < bounds[3] - clearance
+            and max(min(start.x, end.x), bounds[0])
+            < min(max(start.x, end.x), bounds[2]) - clearance
+        )
+    if math.isclose(start.x, end.x, abs_tol=_EPSILON):
+        return (
+            bounds[0] + clearance < start.x < bounds[2] - clearance
+            and max(min(start.y, end.y), bounds[1])
+            < min(max(start.y, end.y), bounds[3]) - clearance
+        )
+    raise BayTemplateError("Preview wire routing must remain orthogonal")
+
+
+def _position_device_labels(space: Any) -> None:
+    """Place device labels after all symbols and wires are present."""
+    inserts = {
+        insert.dxf.handle: insert for insert in space.query("INSERT")
+    }
+    labels = list(space.query("TEXT[layer=='SLD_DEVICE_LABEL']"))
+    fixed_texts = [
+        text
+        for text in space.query("TEXT")
+        if text.dxf.layer != "SLD_DEVICE_LABEL"
+    ]
+    wires = list(space.query("LINE[layer=='SLD_WIRES']"))
+    symbol_bounds = {
+        handle: _entity_bounds(insert) for handle, insert in inserts.items()
+    }
+    all_symbol_bounds = list(symbol_bounds.items())
+    placed_labels: list[Any] = []
+
+    for label in labels:
+        xdata = label.get_xdata(ROLE_LABEL_APPID)
+        if not xdata or xdata[0].code != 1000 or xdata[0].value not in inserts:
+            raise BayTemplateError(
+                f"Device label {label.dxf.text!r} has no associated block reference"
+            )
+        owner_handle = xdata[0].value
+        owner_bounds = symbol_bounds[owner_handle]
+        width_bounds = _entity_bounds(label)
+        label_width = width_bounds[2] - width_bounds[0]
+        label_height = width_bounds[3] - width_bounds[1]
+        center_x = (owner_bounds[0] + owner_bounds[2]) / 2.0
+        center_y = (owner_bounds[1] + owner_bounds[3]) / 2.0
+        offsets = (0.0, 12.0, -12.0, 24.0, -24.0, 36.0, -36.0, 48.0, -48.0)
+        candidates = []
+        for offset in offsets:
+            candidates.extend(
+                [
+                    (owner_bounds[2] + 5.0, center_y - label_height / 2 + offset),
+                    (
+                        owner_bounds[0] - label_width - 5.0,
+                        center_y - label_height / 2 + offset,
+                    ),
+                    (
+                        center_x - label_width / 2 + offset,
+                        owner_bounds[3] + 5.0,
+                    ),
+                    (
+                        center_x - label_width / 2 + offset,
+                        owner_bounds[1] - label_height - 5.0,
+                    ),
+                ]
+            )
+        placed = False
+        for candidate in candidates:
+            label.dxf.insert = candidate
+            label_bounds = _entity_bounds(label)
+            if any(
+                other_handle != owner_handle
+                and _bounds_overlap(label_bounds, other_bounds)
+                for other_handle, other_bounds in all_symbol_bounds
+            ):
+                continue
+            if any(
+                _bounds_overlap(label_bounds, _entity_bounds(text))
+                for text in fixed_texts + placed_labels
+            ):
+                continue
+            if any(_line_crosses_bounds(wire, label_bounds) for wire in wires):
+                continue
+            placed_labels.append(label)
+            placed = True
+            break
+        if not placed:
+            raise BayTemplateError(
+                f"Could not place device label {label.dxf.text!r} without overlap"
+            )
 
 
 def _rotated(point: BlockConnectionPoint, rotation: float) -> tuple[float, float]:
@@ -723,6 +850,7 @@ def _place_single_terminal_block(
     rotation: float = 0.0,
     role: str,
     detail: str | None = None,
+    lead_distance: float = 35.0,
 ) -> tuple[float, float]:
     points = _connection_map(libraries, symbol)
     if terminal not in points:
@@ -730,8 +858,8 @@ def _place_single_terminal_block(
             f"Symbol {symbol!r} is missing named connection point {terminal!r}"
         )
     endpoint = (
-        current[0] + direction[0] * 35.0,
-        current[1] + direction[1] * 35.0,
+        current[0] + direction[0] * lead_distance,
+        current[1] + direction[1] * lead_distance,
     )
     insert = (
         endpoint[0] - _rotated(points[terminal], rotation)[0],
@@ -758,13 +886,21 @@ def _place_single_terminal_block(
 
 def _add_tbd_marker(
     space: Any,
-    center: tuple[float, float],
+    anchor: tuple[float, float],
     *,
+    side: float = 1.0,
+    distance: float = 125.0,
+    leader: bool = True,
     width: float = 28.0,
     height: float = 18.0,
 ) -> None:
-    x, y = center
-    space.add_point(center, dxfattribs={"layer": "SLD_TBD"})
+    x = anchor[0] + side * distance
+    y = anchor[1]
+    center = (x, y)
+    wire_end = (x - side * width / 2.0, y)
+    if leader:
+        _add_wire(space, anchor, wire_end, "SLD_WIRES")
+        space.add_point(wire_end, dxfattribs={"layer": "SLD_TBD"})
     space.add_lwpolyline(
         [
             (x - width / 2, y - height / 2),
@@ -777,15 +913,22 @@ def _add_tbd_marker(
     )
     space.add_text(
         "TBD",
-        dxfattribs={"layer": "SLD_TBD", "height": 5.0, "insert": (x + width / 2 + 3, y - 2)},
+        dxfattribs={
+            "layer": "SLD_TBD",
+            "height": 5.0,
+            "insert": (x + side * (width / 2 + 3), y - 2),
+        },
     )
 
 
 def _add_tap_marker(space: Any, position: tuple[float, float]) -> None:
-    space.add_circle(
+    hatch = space.add_hatch(color=2, dxfattribs={"layer": "SLD_TAPS"})
+    hatch.set_solid_fill(color=2)
+    hatch.paths.add_edge_path().add_arc(
         position,
         radius=1.8,
-        dxfattribs={"layer": "SLD_TAPS"},
+        start_angle=0.0,
+        end_angle=360.0,
     )
 
 
@@ -848,14 +991,12 @@ def _draw_branch(
     side = branch.get("side", "right")
     sign = -1.0 if side == "left" else 1.0
     if state == "TBD":
-        center = (node[0] + sign * 55.0, node[1])
-        _add_wire(space, node, center, "SLD_WIRES")
-        _add_tbd_marker(space, center)
+        _add_tbd_marker(space, node, side=sign)
         tbd_markers.append(branch["id"])
         return
     devices = branch.get("devices")
     if devices is None:
-        endpoint = _place_single_terminal_block(
+        _place_single_terminal_block(
             space,
             libraries,
             branch["symbol"],
@@ -864,6 +1005,7 @@ def _draw_branch(
             (sign, 0.0),
             rotation=90.0 if sign > 0 else -90.0,
             role=branch["id"],
+            lead_distance=_BRANCH_OFFSET + 35.0,
         )
         return
     current = node
@@ -879,6 +1021,9 @@ def _draw_branch(
                 (sign, 0.0),
                 rotation=rotation,
                 role=device["id"],
+                lead_distance=(
+                    _BRANCH_OFFSET + 35.0 if index == 0 else 35.0
+                ),
             )
             if index < len(devices) - 1:
                 raise BayTemplateError(
@@ -887,7 +1032,8 @@ def _draw_branch(
                 )
             current = endpoint
         else:
-            desired_input = (current[0] + sign * 30.0, current[1])
+            distance = _BRANCH_OFFSET + 30.0 if index == 0 else 30.0
+            desired_input = (current[0] + sign * distance, current[1])
             current = _place_series_block(
                 space,
                 libraries,
@@ -898,12 +1044,8 @@ def _draw_branch(
                 rotation=rotation,
                 role=device["id"],
             )
-            _add_wire(
-                space,
-                (desired_input[0] - sign * 30.0, desired_input[1]),
-                desired_input,
-                "SLD_WIRES",
-            )
+            if index == 0:
+                _add_wire(space, node, desired_input, "SLD_WIRES")
 
 
 def _draw_path_device(
@@ -913,6 +1055,8 @@ def _draw_path_device(
     current: tuple[float, float],
     resolved: ResolvedTemplate,
     tbd_markers: list[str],
+    *,
+    lead_distance: float = 35.0,
 ) -> tuple[float, float]:
     if "slot" in item:
         state = _slot_value(resolved, item["slot"])
@@ -929,7 +1073,8 @@ def _draw_path_device(
             space.add_point(endpoint, dxfattribs={"layer": "SLD_TBD"})
             _add_tbd_marker(
                 space,
-                ((current[0] + endpoint[0]) / 2, (current[1] + endpoint[1]) / 2),
+                (current[0], (current[1] + endpoint[1]) / 2),
+                leader=False,
             )
             tbd_markers.append(item["id"])
             return endpoint
@@ -942,6 +1087,7 @@ def _draw_path_device(
             current,
             (0.0, -1.0),
             role=item["id"],
+            lead_distance=lead_distance,
         )
     detail = None
     if item["symbol"] == "legend-current-transformer":
@@ -1054,9 +1200,11 @@ def render_template_preview(
         _add_wire(space, (0.0, 155.0), bus_connection, "SLD_WIRES")
         _add_bus_marker(space, (0.0, 155.0))
         start_label = (
-            "BUS CONNECTION"
-            if connection_mode != "section_endpoints"
-            else "SECTION FROM"
+            "SECTION FROM"
+            if connection_mode == "section_endpoints"
+            else "BUS A"
+            if connection_mode == "two_bus_connections"
+            else "BUS CONNECTION"
         )
     else:
         start_label = "CONNECTION"
@@ -1070,17 +1218,40 @@ def render_template_preview(
     )
 
     terminal_end = False
+    previous_physical_device = bool(selector)
     for item in template["path"]:
         if item.get("kind") == "tap":
-            tap_node = (current[0], current[1] - 30.0)
+            tap_node = (current[0], current[1] - _TAP_SPACING)
             _add_wire(space, current, tap_node, "SLD_WIRES")
             current = tap_node
             _add_tap_marker(space, current)
             for branch in item.get("branches", []):
                 _draw_branch(space, libraries, branch, current, resolved, tbd_markers)
+            previous_physical_device = False
         elif item.get("kind") == "device":
+            state = _slot_value(resolved, item.get("slot"))
+            is_absent = state == "absent"
+            is_placeholder = state == "TBD"
+            lead_distance = 35.0
+            if previous_physical_device and not is_placeholder and not is_absent:
+                if "terminal" in item:
+                    lead_distance += 5.0
+                else:
+                    next_device_start = (current[0], current[1] - 5.0)
+                    _add_wire(space, current, next_device_start, "SLD_WIRES")
+                    current = next_device_start
+            if not is_absent and not is_placeholder:
+                previous_physical_device = True
+            elif is_placeholder:
+                previous_physical_device = False
             current = _draw_path_device(
-                space, libraries, item, current, resolved, tbd_markers
+                space,
+                libraries,
+                item,
+                current,
+                resolved,
+                tbd_markers,
+                lead_distance=lead_distance,
             )
             if "terminal" in item:
                 terminal_end = True
@@ -1093,10 +1264,19 @@ def render_template_preview(
     if not terminal_end:
         end_point = (current[0], current[1] - 35.0)
         _add_wire(space, current, end_point, "SLD_WIRES")
-        end_label = (
+        bay_type = template.get("bay_type")
+        end_label = {
+            "line": "LINE",
+            "outgoing": "CABLE",
+            "bus_coupler": "BUS B",
+            "transformer_hv": "TRANSFORMER",
+            "transformer_lv": "TRANSFORMER",
+            "bus_vt": "VOLTAGE TRANSFORMER",
+        }.get(
+            bay_type,
             "SECTION TO"
             if connection_mode == "section_endpoints"
-            else "EXTERNAL / TRANSFORMER CONNECTION"
+            else "CONNECTION",
         )
         _add_external_marker(space, end_point, end_label)
 
@@ -1126,6 +1306,7 @@ def render_template_preview(
             f"TBD: {slot_id}",
             dxfattribs={"layer": "SLD_TBD", "height": 4.0, "insert": (tbd_x, tbd_y)},
         )
+    _position_device_labels(space)
     doc.audit()
     return doc
 
@@ -1174,6 +1355,7 @@ def render_transformer_preview(
         "Optional SA / neutral equipment is not drawn until attachment nodes are approved.",
         dxfattribs={"layer": "SLD_TBD", "height": 4.0, "insert": (35.0, 65.0)},
     )
+    _position_device_labels(space)
     doc.audit()
     return doc
 

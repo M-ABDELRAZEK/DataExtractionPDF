@@ -1,8 +1,8 @@
 {
   "id": "draft-withdrawable-circuit-breaker",
   "name": "Withdrawable circuit breaker (DRAFT; not legend-approved)",
-  "viewBox": "-12 -24 24 48",
-  "svg": "<g fill=\"none\" stroke=\"black\" stroke-width=\"1\"><line x1=\"0\" y1=\"-20\" x2=\"0\" y2=\"-8\"/><path d=\"M -7 -8 L 7 -8 L 7 8 L -7 8 Z\"/><line x1=\"0\" y1=\"8\" x2=\"0\" y2=\"20\"/><line x1=\"-10\" y1=\"-11\" x2=\"-7\" y2=\"-11\"/><line x1=\"7\" y1=\"-11\" x2=\"10\" y2=\"-11\"/><line x1=\"-10\" y1=\"11\" x2=\"-7\" y2=\"11\"/><line x1=\"7\" y1=\"11\" x2=\"10\" y2=\"11\"/></g>",
+  "viewBox": "-18 -24 36 48",
+  "svg": "<g fill=\"none\" stroke=\"black\" stroke-width=\"1\"><line x1=\"0\" y1=\"-20\" x2=\"0\" y2=\"-8\"/><path d=\"M -7 -8 L 7 -8 L 7 8 L -7 8 Z\"/><line x1=\"0\" y1=\"8\" x2=\"0\" y2=\"20\"/><line x1=\"-10\" y1=\"-11\" x2=\"-7\" y2=\"-11\"/><line x1=\"7\" y1=\"-11\" x2=\"10\" y2=\"-11\"/><line x1=\"-10\" y1=\"11\" x2=\"-7\" y2=\"11\"/><line x1=\"7\" y1=\"11\" x2=\"10\" y2=\"11\"/><path d=\"M -11 -4 L -15 0 L -11 4 M 11 -4 L 15 0 L 11 4\"/></g>",
   "terminals": [
     { "id": "t1", "x": 0, "y": -20, "orientation": "n" },
     { "id": "t2", "x": 0, "y": 20, "orientation": "s" }
