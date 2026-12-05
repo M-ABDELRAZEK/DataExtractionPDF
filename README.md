@@ -182,10 +182,19 @@ Rows 1–2 are headers/project name. Data starts at row 3.
 
 ## 🧪 Development
 
-### Run Tests (if test dir exists)
+### Run Tests
 ```bash
 pytest tests/
 ```
+
+### Hand-authored station model
+
+The general SLD drawing pipeline is being developed as a separate, reviewable
+workflow. Its extraction-independent JSON input format, validation rules, and
+synthetic DRAFT examples are documented in
+[docs/station-model.md](docs/station-model.md). Validate a model from Python
+with `cad.station_model.load_station_model`; this does not invoke PDF extraction
+or an API. The standalone DXF drawing command will be added in a later phase.
 
 ### Code Structure
 ```
@@ -203,6 +212,7 @@ gui/
   progress_dialog.py         # Modal progress window
 cad/
   autocad_backend.py         # COM automation with retry logic
+  station_model.py           # Hand-authored station model validation
   bay_layout.py              # Left/Right balanced bay scheduling
   geometry.py                # Vertex-aligned block placement
   gis_planner.py             # BOM + quantities from extraction JSON

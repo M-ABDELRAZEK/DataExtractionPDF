@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "name": "Illustrative multilevel station (DRAFT)",
+  "voltage_levels": [
+    {
+      "id": "vl-220",
+      "name": "220 kV",
+      "kv": 220,
+      "busbars": [
+        {
+          "id": "bb-a",
+          "name": "Busbar A",
+          "sections": [
+            { "id": "a1", "name": "A1" },
+            { "id": "a2", "name": "A2" },
+            { "id": "a3", "name": "A3" }
+          ]
+        },
+        {
+          "id": "bb-b",
+          "name": "Busbar B",
+          "sections": [
+            { "id": "b1", "name": "B1" },
+            { "id": "b2", "name": "B2" },
+            { "id": "b3", "name": "B3" }
+          ]
+        }
+      ],
+      "section_links": [
+        {
+          "id": "link-a-1",
+          "name": null,
+          "type": "disconnector",
+          "from": { "busbar_id": "bb-a", "section_id": "a1" },
+          "to": { "busbar_id": "bb-a", "section_id": "a2" }
+        },
+        {
+          "id": "link-a-2",
+          "name": null,
+          "type": "disconnector",
+          "from": { "busbar_id": "bb-a", "section_id": "a2" },
+          "to": { "busbar_id": "bb-a", "section_id": "a3" }
+        },
+        {
+          "id": "link-b-1",
+          "name": null,
+          "type": "disconnector",
+          "from": { "busbar_id": "bb-b", "section_id": "b1" },
+          "to": { "busbar_id": "bb-b", "section_id": "b2" }
+        },
+        {
+          "id": "link-b-2",
+          "name": null,
+          "type": "disconnector",
+          "from": { "busbar_id": "bb-b", "section_id": "b2" },
+          "to": { "busbar_id": "bb-b", "section_id": "b3" }
+        }
+      ],
+      "bays": [
+        {
+          "id": "line-220-1",
+          "name": "Line 220-1",
+          "type": "line",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a1" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "transformer-hv-1",
+          "name": "Transformer T1 HV",
+          "type": "transformer_hv",
+          "bus_connections": [
+            { "busbar_id": "bb-b", "section_id": "b1" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "transformer-hv-2",
+          "name": "Transformer T2 HV",
+          "type": "transformer_hv",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a3" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "coupler-1",
+          "name": "Bus coupler 1",
+          "type": "bus_coupler",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a2" },
+            { "busbar_id": "bb-b", "section_id": "b2" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "coupler-2",
+          "name": "Bus coupler 2",
+          "type": "bus_coupler",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a3" },
+            { "busbar_id": "bb-b", "section_id": "b3" }
+          ],
+          "ratings": { "In": null }
+        }
+      ]
+    },
+    {
+      "id": "vl-66",
+      "name": "66 kV",
+      "kv": 66,
+      "busbars": [
+        {
+          "id": "bb-66",
+          "name": "Busbar 66",
+          "sections": [
+            { "id": "s1", "name": "Section 1" },
+            { "id": "s2", "name": "Section 2" }
+          ]
+        }
+      ],
+      "section_links": [
+        {
+          "id": "link-66-1",
+          "name": null,
+          "type": "breaker",
+          "from": { "busbar_id": "bb-66", "section_id": "s1" },
+          "to": { "busbar_id": "bb-66", "section_id": "s2" }
+        }
+      ],
+      "bays": [
+        {
+          "id": "transformer-lv-1",
+          "name": "Transformer T1 LV",
+          "type": "transformer_lv",
+          "bus_connections": [
+            { "busbar_id": "bb-66", "section_id": "s1" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "transformer-lv-2",
+          "name": "Transformer T2 LV",
+          "type": "transformer_lv",
+          "bus_connections": [
+            { "busbar_id": "bb-66", "section_id": "s2" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "out-66-1",
+          "name": "Outgoing 66-1",
+          "type": "outgoing",
+          "bus_connections": [
+            { "busbar_id": "bb-66", "section_id": "s1" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "out-66-2",
+          "name": "Outgoing 66-2",
+          "type": "outgoing",
+          "bus_connections": [
+            { "busbar_id": "bb-66", "section_id": "s2" }
+          ],
+          "ratings": { "In": null }
+        }
+      ]
+    }
+  ],
+  "transformers": [
+    {
+      "id": "T1",
+      "name": "Transformer T1",
+      "hv": { "voltage_level_id": "vl-220", "bay_id": "transformer-hv-1" },
+      "lv": { "voltage_level_id": "vl-66", "bay_id": "transformer-lv-1" },
+      "rating_mva": null
+    },
+    {
+      "id": "T2",
+      "name": "Transformer T2",
+      "hv": { "voltage_level_id": "vl-220", "bay_id": "transformer-hv-2" },
+      "lv": { "voltage_level_id": "vl-66", "bay_id": "transformer-lv-2" },
+      "rating_mva": null
+    }
+  ]
+}

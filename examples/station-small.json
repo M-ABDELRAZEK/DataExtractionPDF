@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "name": "Illustrative 33 kV station (DRAFT)",
+  "voltage_levels": [
+    {
+      "id": "vl-33",
+      "name": "33 kV",
+      "kv": 33,
+      "busbars": [
+        {
+          "id": "bb-1",
+          "name": "Busbar 1",
+          "sections": [
+            {
+              "id": "s1",
+              "name": "Section 1"
+            }
+          ]
+        }
+      ],
+      "section_links": [],
+      "bays": [
+        {
+          "id": "line-1",
+          "name": "Line 1",
+          "type": "line",
+          "bus_connections": [
+            {
+              "busbar_id": "bb-1",
+              "section_id": "s1"
+            }
+          ],
+          "ratings": {
+            "In": null
+          }
+        },
+        {
+          "id": "out-1",
+          "name": "Outgoing 1",
+          "type": "outgoing",
+          "bus_connections": [
+            {
+              "busbar_id": "bb-1",
+              "section_id": "s1"
+            }
+          ],
+          "ratings": {
+            "In": null
+          }
+        }
+      ]
+    }
+  ],
+  "transformers": []
+}

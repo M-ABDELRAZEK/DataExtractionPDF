@@ -52,9 +52,6 @@ memory/
 *.bat
 *.cmd
 
-# Test files (not for production)
-tests/
-
 # Legacy / versioned files
 README_V*.md
 v*_cli.py

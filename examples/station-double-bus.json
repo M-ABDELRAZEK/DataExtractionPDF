@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "name": "Illustrative double-bus station (DRAFT)",
+  "voltage_levels": [
+    {
+      "id": "vl-132",
+      "name": "132 kV",
+      "kv": 132,
+      "busbars": [
+        {
+          "id": "bb-a",
+          "name": "Busbar A",
+          "sections": [
+            { "id": "a1", "name": "A1" },
+            { "id": "a2", "name": "A2" }
+          ]
+        },
+        {
+          "id": "bb-b",
+          "name": "Busbar B",
+          "sections": [
+            { "id": "b1", "name": "B1" },
+            { "id": "b2", "name": "B2" }
+          ]
+        }
+      ],
+      "section_links": [
+        {
+          "id": "link-a",
+          "name": "Bus A section breaker",
+          "type": "breaker",
+          "from": { "busbar_id": "bb-a", "section_id": "a1" },
+          "to": { "busbar_id": "bb-a", "section_id": "a2" }
+        },
+        {
+          "id": "link-b",
+          "name": "Bus B section disconnector",
+          "type": "disconnector",
+          "from": { "busbar_id": "bb-b", "section_id": "b1" },
+          "to": { "busbar_id": "bb-b", "section_id": "b2" }
+        }
+      ],
+      "bays": [
+        {
+          "id": "line-1",
+          "name": "Line 1",
+          "type": "line",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a1" },
+            { "busbar_id": "bb-b", "section_id": "b1" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "out-1",
+          "name": "Outgoing 1 (spare)",
+          "type": "outgoing",
+          "status": "spare",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a2" },
+            { "busbar_id": "bb-b", "section_id": "b2" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "out-2",
+          "name": "Outgoing 2 (future)",
+          "type": "outgoing",
+          "status": "future",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a2" },
+            { "busbar_id": "bb-b", "section_id": "b2" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "coupler-1",
+          "name": "Bus Coupler 1",
+          "type": "bus_coupler",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a1" },
+            { "busbar_id": "bb-b", "section_id": "b1" }
+          ],
+          "ratings": { "In": null }
+        },
+        {
+          "id": "coupler-2",
+          "name": "Bus Coupler 2",
+          "type": "bus_coupler",
+          "bus_connections": [
+            { "busbar_id": "bb-a", "section_id": "a2" },
+            { "busbar_id": "bb-b", "section_id": "b2" }
+          ],
+          "ratings": { "In": null }
+        }
+      ]
+    }
+  ]
+}
