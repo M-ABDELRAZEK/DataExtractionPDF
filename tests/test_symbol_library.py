@@ -131,10 +131,10 @@ def test_draft_fuse_and_withdrawable_breaker_have_original_review_geometry():
         doc.blocks["draft-withdrawable-circuit-breaker"].query("LINE")
     )
     chevron_segments = [
-        ((-11, 4), (-15, 0)),
-        ((-15, 0), (-11, -4)),
-        ((11, 4), (15, 0)),
-        ((15, 0), (11, -4)),
+        ((-4, -12), (0, -16)),
+        ((0, -16), (4, -12)),
+        ((-4, 12), (0, 16)),
+        ((0, 16), (4, 12)),
     ]
     assert all(
         has_segment(breaker_lines, first, second)

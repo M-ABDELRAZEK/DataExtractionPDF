@@ -185,7 +185,7 @@ templates live in the separate `draft-switchgear` set:
 
 | Symbol | Purpose and distinction |
 |---|---|
-| `draft-withdrawable-circuit-breaker` | Original breaker body with draw-out chevrons on both sides; not the ordinary CB symbol |
+| `draft-withdrawable-circuit-breaker` | Original breaker body with draw-out chevrons above and below it along the conductor; not the ordinary CB symbol |
 | `draft-fuse` | Original inline fuse rectangle with a conductor through it |
 | `draft-isolating-link` | Original removable-link blade and pivot; not a disconnector substitute |
 
