@@ -443,10 +443,6 @@ def resolve_station_templates(
         for bay_index, bay in enumerate(level.get("bays", [])):
             path = f"$.voltage_levels[{level_index}].bays[{bay_index}]"
             bay_type = bay.get("type")
-            if bay_type in {"statcom", "station_service"}:
-                raise BayTemplateError(
-                    f"{path}.type: no approved template for {bay_type!r}"
-                )
             template_id = bay.get("template_id")
             if not isinstance(template_id, str) or not template_id.strip():
                 raise BayTemplateError(f"{path}.template_id: TBD; required for drawing")
@@ -921,6 +917,44 @@ def _add_tbd_marker(
     )
 
 
+def _draw_tbd_placeholder(
+    space: Any,
+    item: dict[str, Any],
+    current: tuple[float, float],
+) -> tuple[float, float]:
+    width = 120.0
+    height = 36.0
+    top = (current[0], current[1] - 32.0)
+    bottom = (current[0], top[1] - height)
+    _add_wire(space, current, top, "SLD_WIRES")
+    space.add_point(current, dxfattribs={"layer": "SLD_TBD"})
+    space.add_point(top, dxfattribs={"layer": "SLD_TBD"})
+    space.add_lwpolyline(
+        [
+            (current[0] - width / 2, top[1]),
+            (current[0] + width / 2, top[1]),
+            (current[0] + width / 2, bottom[1]),
+            (current[0] - width / 2, bottom[1]),
+            (current[0] - width / 2, top[1]),
+        ],
+        dxfattribs={"layer": "SLD_TBD", "linetype": "SLD_DASHED"},
+    )
+    label = item.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise BayTemplateError(
+            f"placeholder {item.get('id', '?')!r}: a non-empty label is required"
+        )
+    space.add_text(
+        label,
+        dxfattribs={
+            "layer": "SLD_TBD",
+            "height": 5.0,
+            "insert": (current[0] - width / 2 + 5.0, bottom[1] + height / 2 - 2.5),
+        },
+    )
+    return bottom
+
+
 def _add_tap_marker(space: Any, position: tuple[float, float]) -> None:
     hatch = space.add_hatch(color=2, dxfattribs={"layer": "SLD_TAPS"})
     hatch.set_solid_fill(color=2)
@@ -1109,6 +1143,14 @@ def _draw_path_device(
 
 def _add_template_layers(doc: ezdxf.EzDxf) -> None:
     doc.header["$INSUNITS"] = 4
+    if "SLD_DASHED" not in doc.linetypes:
+        doc.linetypes.new(
+            "SLD_DASHED",
+            dxfattribs={
+                "pattern": [6.0, 4.0, -2.0],
+                "description": "Draft TBD placeholder outline",
+            },
+        )
     for name, color in (
         ("SLD_DEVICES", 7),
         ("SLD_WIRES", 4),
@@ -1227,6 +1269,10 @@ def render_template_preview(
             _add_tap_marker(space, current)
             for branch in item.get("branches", []):
                 _draw_branch(space, libraries, branch, current, resolved, tbd_markers)
+            previous_physical_device = False
+        elif item.get("kind") == "placeholder":
+            current = _draw_tbd_placeholder(space, item, current)
+            terminal_end = True
             previous_physical_device = False
         elif item.get("kind") == "device":
             state = _slot_value(resolved, item.get("slot"))

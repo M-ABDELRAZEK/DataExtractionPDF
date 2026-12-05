@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cad.adapter import AdapterError, run_adapter
+from cad.adapter import AdapterError, main, run_adapter
 from cad.bay_templates import resolve_station_templates
 from cad.station_model import load_station_model
 
@@ -112,6 +112,7 @@ def test_partial_results_create_review_stubs_without_inventing_topology(tmp_path
     assert len(review["transformer_voltage_candidates"]) == 1
     assert review["transformer_voltage_candidates"][0]["high_kv"] == pytest.approx(123.4)
     assert review["transformer_voltage_candidates"][0]["low_kv"] == pytest.approx(47)
+    assert len(review["voltage_levels"]) == 1
 
     line = next(bay for bay in review["bays"] if bay["type"] == "line")
     assert line["medium"] == "overhead"
@@ -155,14 +156,15 @@ def test_accepted_review_input_produces_valid_model_and_resolves_templates(tmp_p
     }
     level = review["voltage_levels"][0]
     level["accepted"] = True
-    level["busbars"][0]["sections"] = [{"id": "section-1", "name": "Section 1"}]
+    level["name"] = "Synthetic GIS"
+    level["busbars"][0]["name"] = "Main bus"
+    level["busbars"][0]["sections"] = 1
     bay = review["bays"][0]
     bay.update(
         {
+            "name": "Synthetic line",
             "template_id": "line.overhead",
-            "bus_connections": [
-                {"busbar_id": level["busbars"][0]["id"], "section_id": "section-1"}
-            ],
+            "bus_connections": [f"{level['busbars'][0]['id']}:S1"],
             "accepted": True,
         }
     )
@@ -176,6 +178,9 @@ def test_accepted_review_input_produces_valid_model_and_resolves_templates(tmp_p
     model = load_station_model(result["station_model"])
     resolved = resolve_station_templates(model, result["station_model"])
     assert model["voltage_levels"][0]["kv"] == pytest.approx(123.4)
+    assert model["voltage_levels"][0]["busbars"][0]["sections"][0]["id"] == "S1"
+    assert model["voltage_levels"][0]["busbars"][0]["name"] == "Main bus"
+    assert model["voltage_levels"][0]["bays"][0]["name"] == "Synthetic line"
     assert len(resolved) == 1
     assert resolved[0].template["id"] == "line.overhead"
 
@@ -248,3 +253,364 @@ assert interpreted("2 Main + 1 Spare Equipped") == (3, True)
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_template_set_proposals_are_unaccepted_and_gis_requires_double_busbar(tmp_path):
+    double_source = _write_extraction(
+        tmp_path / "double.json",
+        [_row("arr", "GIS", "Type", "Arrangement", "Double Busbar")],
+    )
+    double_output = tmp_path / "double-output"
+    run_adapter(double_source, double_output)
+    double_review = json.loads((double_output / "review-input.json").read_text())
+    assert double_review["template_set"] == {
+        "value": "gis-double-bus-draft",
+        "accepted": False,
+    }
+    gis = double_review["voltage_levels"][0]
+    assert gis["template_set"] == {
+        "value": "gis-double-bus-draft",
+        "accepted": False,
+    }
+
+    single_source = _write_extraction(
+        tmp_path / "single.json",
+        [_row("arr", "GIS", "Type", "Arrangement", "Single Busbar")],
+    )
+    single_output = tmp_path / "single-output"
+    run_adapter(single_source, single_output)
+    single_review = json.loads((single_output / "review-input.json").read_text())
+    assert single_review["template_set"]["value"] is None
+    assert single_review["voltage_levels"][0]["template_set"]["value"] is None
+
+
+def test_unique_transformer_ratio_proposes_existing_levels_without_creating_levels(tmp_path):
+    source = _write_extraction(
+        tmp_path / "ratio.json",
+        [
+            _row("gis-arr", "GIS", "Type", "Arrangement", "Double Busbar"),
+            _row("gis-bus", "GIS", "Bus", "No.", "2"),
+            _row("swgr-bus", "SWGR", "Bus", "No.", "1"),
+            _row(
+                "ratio",
+                "Power Transformer",
+                "Rating",
+                "Voltage",
+                "230/33 kV",
+            ),
+        ],
+    )
+    output = tmp_path / "ratio-output"
+    run_adapter(source, output)
+    review = json.loads((output / "review-input.json").read_text())
+    assert [level["id"] for level in review["voltage_levels"]] == [
+        "vl-gis",
+        "vl-outgoing",
+    ]
+    gis = next(level for level in review["voltage_levels"] if level["id"] == "vl-gis")
+    outgoing = next(
+        level for level in review["voltage_levels"] if level["id"] == "vl-outgoing"
+    )
+    assert gis["kv"] == pytest.approx(230)
+    assert outgoing["kv"] == pytest.approx(33)
+    assert gis["kv_proposal"]["source_rows"] == ["ratio"]
+    assert outgoing["kv_proposal"]["source_rows"] == ["ratio"]
+    assert review["transformer_voltage_candidates"] == []
+
+
+def test_two_pass_quantity_override_adds_stubs_preserves_edits_and_reports_conflict(
+    tmp_path,
+):
+    source = _write_extraction(
+        tmp_path / "override.json",
+        [
+            _row("arr", "GIS", "Type", "Arrangement", "Double Busbar"),
+            _row("line-count", "GIS", "Bays", "OHL Feeder", "2"),
+        ],
+    )
+    first = tmp_path / "first"
+    run_adapter(source, first)
+    review_path = first / "review-input.json"
+    review = json.loads(review_path.read_text())
+    review["manual_overrides"]["bay_quantities"] = [
+        {
+            "voltage_level_id": "vl-gis",
+            "type": "line",
+            "medium": "overhead",
+            "value": 3,
+            "proposed_status": "in_service",
+            "source": "manual",
+            "accepted": True,
+        }
+    ]
+    review["bays"][0]["name"] = "Preserve this edit"
+    review_path.write_text(json.dumps(review, indent=2), encoding="utf-8")
+
+    second = tmp_path / "second"
+    second_result = run_adapter(source, second, review_input_path=review_path)
+    second_review = json.loads(second_result["review_input"].read_text())
+    lines = [
+        bay for bay in second_review["bays"]
+        if bay.get("type") == "line" and bay.get("medium") == "overhead"
+    ]
+    assert [bay["id"] for bay in lines] == [
+        "line-overhead-bay-001",
+        "line-overhead-bay-002",
+        "line-overhead-bay-003",
+    ]
+    assert lines[0]["name"] == "Preserve this edit"
+    assert all(not bay["accepted"] for bay in lines)
+    assert all(not bay["bus_connections"] for bay in lines)
+
+    second_review["bays"][2]["name"] = "Edited third stub"
+    second_review["bays"][2]["bus_connections"] = ["bb-gis-01:S1"]
+    second_review["manual_overrides"]["bay_quantities"][0]["value"] = 1
+    second_review_path = second / "review-input.json"
+    second_review_path.write_text(json.dumps(second_review, indent=2), encoding="utf-8")
+
+    third = tmp_path / "third"
+    third_result = run_adapter(source, third, review_input_path=second_review_path)
+    third_review = json.loads(third_result["review_input"].read_text())
+    remaining = [bay["id"] for bay in third_review["bays"]]
+    assert "line-overhead-bay-001" in remaining
+    assert "line-overhead-bay-002" not in remaining
+    assert "line-overhead-bay-003" in remaining
+    assert any("edited stub would be removed" in item["issue"] for item in
+               json.loads(third_result["review_report"].read_text())["unresolved_quantities"])
+
+
+def test_swgr_future_feeder_requires_override_and_reports_raw_value_and_control(
+    tmp_path,
+):
+    source = _write_extraction(
+        tmp_path / "future.json",
+        [
+            _row("bus-count", "SWGR", "Bus", "No.", "1"),
+            _row("future", "SWGR", "Future Feeder", "No.", "4"),
+        ],
+    )
+    first = tmp_path / "first"
+    run_adapter(source, first)
+    review_path = first / "review-input.json"
+    review = json.loads(review_path.read_text())
+    assert not [
+        bay for bay in review["bays"]
+        if bay.get("proposed_status") == "future"
+    ]
+    unresolved = next(
+        item for item in review["unresolved_quantities"]
+        if item["field"] == "SWGR/Future Feeder"
+    )
+    assert unresolved["raw_value"] == "4"
+    assert "override_key" in unresolved
+
+    review["manual_overrides"]["bay_quantities"] = [
+        {
+            "voltage_level_id": "vl-outgoing",
+            "type": "outgoing",
+            "value": 2,
+            "proposed_status": "future",
+            "source": "manual",
+            "accepted": True,
+        }
+    ]
+    review_path.write_text(json.dumps(review, indent=2), encoding="utf-8")
+    second = tmp_path / "second"
+    result = run_adapter(source, second, review_input_path=review_path)
+    second_review = json.loads(result["review_input"].read_text())
+    future = [
+        bay for bay in second_review["bays"]
+        if bay.get("proposed_status") == "future"
+    ]
+    assert [bay["id"] for bay in future] == [
+        "outgoing-future-bay-001",
+        "outgoing-future-bay-002",
+    ]
+    unresolved = next(
+        item for item in second_review["unresolved_quantities"]
+        if item["field"] == "SWGR/Future Feeder"
+    )
+    assert unresolved["raw_value"] == "4"
+    assert unresolved["override"]["value"] == 2
+    assert unresolved["override"]["created_stubs"] == 2
+    assert all(not bay["accepted"] for bay in future)
+
+
+def test_all_missing_review_values_are_reported_before_items_are_accepted(
+    tmp_path,
+    capsys,
+):
+    source = _write_extraction(
+        tmp_path / "missing.json",
+        [
+            _row("arr", "GIS", "Type", "Arrangement", "UNRESOLVED"),
+            _row("bus", "GIS", "Bus", "No.", "1"),
+            _row("line", "GIS", "Bays", "OHL Feeder", "1"),
+            _row("link", "GIS", "Bays", "Bus Section", "1"),
+            _row("transformer", "Power Transformer", "No.", "Main", "1"),
+        ],
+    )
+    initial = tmp_path / "initial"
+    run_adapter(source, initial)
+    review_path = initial / "review-input.json"
+    review = json.loads(review_path.read_text())
+    level = review["voltage_levels"][0]
+    level["arrangement"] = "single_busbar"
+    level["busbars"][0]["sections"] = []
+    review_path.write_text(json.dumps(review, indent=2), encoding="utf-8")
+
+    output = tmp_path / "checked"
+    exit_code = main(
+        [
+            str(source),
+            "--review-input",
+            str(review_path),
+            "--out",
+            str(output),
+        ]
+    )
+    captured = capsys.readouterr()
+    report = json.loads((output / "review-report.json").read_text())
+    missing = "\n".join(report["missing_fields"])
+    assert exit_code == 2
+    assert "review_input.template_set.value" in missing
+    assert "review_input.voltage_levels[0].kv" in missing
+    assert "review_input.voltage_levels[0].busbars[0].sections" in missing
+    assert "review_input.bays[0].bus_connections" in missing
+    assert "review_input.section_links[0].type" in missing
+    assert "review_input.section_links[0].from" in missing
+    assert "review_input.section_links[0].to" in missing
+    assert "review_input.transformers[0].hv" in missing
+    assert "review_input.transformers[0].lv" in missing
+    assert "INCOMPLETE:" in captured.err
+    assert "Voltage level vl-gis:" in captured.err
+    assert "Transformer transformer-main-001:" in captured.err
+
+
+def test_unresolved_spare_and_future_rows_are_warnings_not_missing_fields(tmp_path):
+    source = _write_extraction(
+        tmp_path / "optional-quantities.json",
+        [
+            _row("gis-arr", "GIS", "Type", "Arrangement", "Double Busbar"),
+            _row("gis-bus", "GIS", "Bus", "No.", "2"),
+            _row(
+                "gis-kv",
+                "GIS",
+                "Nominal Voltage",
+                "System",
+                "230 kV",
+                evidence="Nominal system voltage is 230 kV.",
+            ),
+            _row("cable", "GIS", "Bays", "Cable Feeder", "1"),
+            _row(
+                "spare",
+                "GIS",
+                "Bays",
+                "Spare Equipped",
+                "UNRESOLVED",
+                status="UNRESOLVED",
+            ),
+            _row("swgr-bus", "SWGR", "Bus", "No.", "1"),
+            _row(
+                "swgr-kv",
+                "SWGR",
+                "Nominal Voltage",
+                "System",
+                "33 kV",
+                evidence="Nominal system voltage is 33 kV.",
+            ),
+            _row("future", "SWGR", "Future Feeder", "No.", "NA"),
+        ],
+    )
+    output = tmp_path / "output"
+    result = run_adapter(source, output)
+    report = json.loads(result["review_report"].read_text())
+    unresolved = report["unresolved_quantities"]
+    assert any(item.get("field") == "GIS/Bays/Spare Equipped" for item in unresolved)
+    assert any(
+        item.get("field") == "SWGR/Future Feeder"
+        and item.get("raw_value") == "NA"
+        and item.get("blocking") is False
+        for item in unresolved
+    )
+    missing = "\n".join(report["missing_fields"])
+    assert "Spare Equipped" not in missing
+    assert "SWGR/Future Feeder" not in missing
+
+
+def test_mixed_template_sets_and_placeholder_bays_end_to_end(tmp_path):
+    source = _write_extraction(
+        tmp_path / "mixed.json",
+        [
+            _row("gis-arr", "GIS", "Type", "Arrangement", "Double Busbar"),
+            _row(
+                "gis-kv",
+                "GIS",
+                "Nominal Voltage",
+                "System",
+                "230 kV",
+                evidence="Nominal system voltage is 230 kV.",
+            ),
+            _row("gis-line", "GIS", "Bays", "OHL Feeder", "1"),
+            _row("swgr-bus", "SWGR", "Bus", "No.", "1"),
+            _row(
+                "swgr-kv",
+                "SWGR",
+                "Nominal Voltage",
+                "System",
+                "33 kV",
+                evidence="Nominal system voltage is 33 kV.",
+            ),
+            _row("statcom", "SWGR", "STATCOM Feeder", "No.", "1"),
+            _row("station-service", "SWGR", "Aux Transformer Feeder", "No.", "1"),
+        ],
+    )
+    initial = tmp_path / "initial"
+    run_adapter(source, initial)
+    review_path = initial / "review-input.json"
+    review = json.loads(review_path.read_text())
+    assert review["template_set"]["value"] == "gis-double-bus-draft"
+    assert all(not level["accepted"] for level in review["voltage_levels"])
+    outgoing = next(
+        level for level in review["voltage_levels"] if level["id"] == "vl-outgoing"
+    )
+    assert outgoing["template_set"]["value"] == "outgoing-switchgear-draft"
+    assert all(not bay["accepted"] for bay in review["bays"])
+    assert {bay["type"] for bay in review["bays"]} == {
+        "line",
+        "statcom",
+        "station_service",
+    }
+
+    review["template_set"]["accepted"] = True
+    for level in review["voltage_levels"]:
+        level["accepted"] = True
+        for busbar in level["busbars"]:
+            busbar["sections"] = 1
+    for bay in review["bays"]:
+        bay["accepted"] = True
+        busbar = next(
+            item
+            for item in next(
+                level for level in review["voltage_levels"]
+                if level["id"] == bay["voltage_level_id"]
+            )["busbars"]
+        )
+        bay["bus_connections"] = [f"{busbar['id']}:S1"]
+    review_path.write_text(json.dumps(review, indent=2), encoding="utf-8")
+
+    output = tmp_path / "accepted"
+    result = run_adapter(source, output, review_input_path=review_path)
+    assert result["exit_code"] == 0, result["missing_fields"]
+    model = load_station_model(result["station_model"])
+    assert model["template_set"] == "gis-double-bus-draft"
+    outgoing_model = next(
+        level for level in model["voltage_levels"] if level["id"] == "vl-outgoing"
+    )
+    assert outgoing_model["template_set"] == "outgoing-switchgear-draft"
+    resolved = resolve_station_templates(model, result["station_model"])
+    assert {item.template["bay_type"] for item in resolved} == {
+        "line",
+        "statcom",
+        "station_service",
+    }

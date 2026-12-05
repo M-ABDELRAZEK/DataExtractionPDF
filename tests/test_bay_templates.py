@@ -48,7 +48,7 @@ def test_examples_declare_bus_arrangements_and_multilevel_template_selection():
     ("name", "expected"),
     [
         ("gis-double-bus-draft", {"line.overhead", "line.cable", "transformer_hv", "bus_coupler", "section_link.breaker", "section_link.disconnector", "bus_vt"}),
-        ("outgoing-switchgear-draft", {"transformer_lv", "outgoing", "section_link.breaker", "bus_vt"}),
+        ("outgoing-switchgear-draft", {"transformer_lv", "outgoing", "section_link.breaker", "bus_vt", "statcom", "station_service"}),
     ],
 )
 def test_template_sets_are_station_independent_data_files(name, expected):
@@ -285,18 +285,45 @@ def test_unconfirmed_pts_value_and_invalid_profile_source():
 
 
 @pytest.mark.parametrize("bay_type", ["statcom", "station_service"])
-def test_unapproved_bay_types_fail_with_clear_no_template_error(bay_type):
+def test_missing_placeholder_template_fails_with_catalog_lookup_error(bay_type):
     model = load_station_model(EXAMPLES / "station-multilevel.json")
     model["voltage_levels"][0]["bays"][0]["type"] = bay_type
     model["voltage_levels"][0]["bays"][0]["template_id"] = bay_type
     model["voltage_levels"][0]["bays"][0].pop("medium", None)
-    with pytest.raises(BayTemplateError, match=f"no approved template for '{bay_type}'"):
+    with pytest.raises(
+        BayTemplateError,
+        match=f"Template '{bay_type}' is not defined in template set 'gis-double-bus-draft'",
+    ):
         resolve_station_templates(model, EXAMPLES / "station-multilevel.json")
+
+
+@pytest.mark.parametrize("bay_type", ["statcom", "station_service"])
+def test_outgoing_placeholder_is_draft_box_without_device_blocks(bay_type):
+    template = _template("outgoing-switchgear-draft", bay_type)
+    libraries = {
+        "legend": load_symbol_library("legend"),
+        "draft-switchgear": load_symbol_library("draft-switchgear"),
+    }
+    doc = render_template_preview(
+        "outgoing-switchgear-draft",
+        template,
+        libraries,
+    )
+    space = doc.modelspace()
+    boxes = list(space.query("LWPOLYLINE[layer=='SLD_TBD']"))
+    assert boxes
+    assert all(box.dxf.linetype == "SLD_DASHED" for box in boxes)
+    assert not space.query("INSERT")
+    assert space.query("LINE[layer=='SLD_WIRES']")
+    assert any(
+        bay_type.replace("_", " ").upper() in text.dxf.text
+        for text in space.query("TEXT[layer=='SLD_TBD']")
+    )
 
 
 def test_preview_generation_writes_reopenable_draft_dxfs(tmp_path):
     paths = generate_template_previews(tmp_path)
-    assert len(paths) == 12
+    assert len(paths) == 14
     for path in paths:
         doc = ezdxf.readfile(path)
         assert doc.header["$INSUNITS"] == 4
@@ -442,6 +469,8 @@ EXPECTED_PREVIEW_BLOCKS = {
         "legend-voltage-transformer",
         "legend-earthing-switch",
     ],
+    "outgoing-switchgear-draft--statcom.dxf": [],
+    "outgoing-switchgear-draft--station_service.dxf": [],
     "transformer-two-winding-draft.dxf": ["legend-transformer"],
 }
 
@@ -457,6 +486,8 @@ EXPECTED_PREVIEW_TAP_COUNTS = {
     "outgoing-switchgear-draft--outgoing.dxf": 1,
     "outgoing-switchgear-draft--section_link-breaker.dxf": 0,
     "outgoing-switchgear-draft--bus_vt.dxf": 1,
+    "outgoing-switchgear-draft--statcom.dxf": 0,
+    "outgoing-switchgear-draft--station_service.dxf": 0,
     "transformer-two-winding-draft.dxf": 0,
 }
 

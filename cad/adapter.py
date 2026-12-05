@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
+import math
 import json
 import re
 import sys
@@ -11,10 +13,12 @@ from typing import Any, Callable
 
 from cad.bay_templates import (
     BayTemplateError,
+    load_template_set,
     resolve_station_templates,
     validate_project_profile,
 )
 from cad.station_model import (
+    BAY_TYPES,
     SCHEMA_VERSION as STATION_MODEL_SCHEMA_VERSION,
     StationModelError,
     validate_station_model,
@@ -42,6 +46,10 @@ _ARRANGEMENT_NAMES = {
     "multiple bus-bar": "multiple_busbar",
 }
 FIELD_MAPPINGS = (
+    {
+        "extraction_field": "GIS double_busbar arrangement; SWGR level role",
+        "target": "unaccepted station template_set and per-level override proposals",
+    },
     {
         "extraction_field": "GIS/Type/Arrangement",
         "target": "review-input.voltage_levels[].arrangement",
@@ -83,12 +91,17 @@ FIELD_MAPPINGS = (
         "target": "review-input.bays[] (outgoing)",
     },
     {
+        "extraction_field": "SWGR/Future Feeder",
+        "target": "review-input.manual_overrides.bay_quantities[] "
+        "(future outgoing; manual override required)",
+    },
+    {
         "extraction_field": "Power Transformer/No./Main, Future, Spare",
         "target": "review-input.transformers[] (pairing TBD)",
     },
     {
         "extraction_field": "Power Transformer/Rating/Voltage",
-        "target": "review-input.voltage_levels[] proposals from explicit X/Y kV only",
+        "target": "existing GIS/outgoing level proposals only for a unique ratio and unique level pair; otherwise candidates",
     },
 )
 
@@ -357,6 +370,7 @@ def _field_stub(
         item: dict[str, Any] = {
             "id": f"{prefix}-{suffix}-{ordinal if is_spare else ordinal:03d}",
             "type": item_kind,
+            "name": None,
             "voltage_level_id": level_id,
             "template_id": None,
             "bus_connections": [],
@@ -364,6 +378,12 @@ def _field_stub(
             "source_status": source_status,
             "source_rows": [source_id],
             "proposed_status": "spare" if is_spare else status,
+            "source_scope": {
+                "type": item_kind,
+                "medium": medium,
+                "voltage_level_id": level_id,
+                "proposed_status": "spare" if is_spare else status,
+            },
             "quantity_unconfirmed": True,
         }
         if medium is not None:
@@ -397,7 +417,8 @@ def _make_review_input(
         "transformers": [],
         "transformer_voltage_candidates": [],
         "manual_overrides": {
-            "future_bays": {"value": None, "accepted": False, "source": "manual"}
+            "future_bays": {"value": None, "accepted": False, "source": "manual"},
+            "bay_quantities": [],
         },
         "project_profile": {"values": {}},
     }
@@ -451,6 +472,12 @@ def _make_review_input(
                 "name": None,
                 "kv": None,
                 "arrangement": None,
+                "template_set": {
+                    "value": "outgoing-switchgear-draft"
+                    if role == "outgoing"
+                    else None,
+                    "accepted": False,
+                },
                 "busbars": [],
                 "accepted": False,
                 "source_rows": [],
@@ -502,10 +529,16 @@ def _make_review_input(
             arrangement, count = _arrangement_value(row)
             if arrangement is not None:
                 level["arrangement"] = arrangement
+                if role == "gis" and arrangement == "double_busbar":
+                    level["template_set"] = {
+                        "value": "gis-double-bus-draft",
+                        "accepted": False,
+                    }
                 if count is not None:
                     level["busbars"] = [
                         {
                             "id": f"bb-{role}-{ordinal:02d}",
+                            "name": None,
                             "sections": [],
                             "accepted": False,
                             "status": "unconfirmed",
@@ -579,6 +612,7 @@ def _make_review_input(
                 level["busbars"] = [
                     {
                         "id": f"bb-{role}-{ordinal:02d}",
+                        "name": None,
                         "sections": [],
                         "accepted": False,
                         "status": "unconfirmed",
@@ -596,10 +630,7 @@ def _make_review_input(
             level["source_rows"].append(_row_id(count_row, row_indexes[id(count_row)]))
             report(count_row, row_indexes[id(count_row)], f"review-input.voltage_levels[{level['id']}].busbars")
 
-    review["voltage_levels"].extend(level_specs.values())
-
-    # A transformer voltage ratio is only a voltage-level proposal. It never
-    # pairs transformer bays or assigns either endpoint.
+    ratio_rows: list[tuple[int, dict[str, Any], float, float]] = []
     for index, row in enumerate(rows):
         section, component, parameter = _row_key(row)
         if "transformer" not in f"{section} {component}" or "voltage" not in parameter:
@@ -608,38 +639,84 @@ def _make_review_input(
         if ratio is None:
             continue
         high, low = ratio
-        source_id = _row_id(row, index)
-        slug = re.sub(r"[^a-z0-9]+", "-", source_id.casefold()).strip("-")
-        review["transformer_voltage_candidates"].append(
-            {
-                "id": f"ratio-{slug}",
-                "high_kv": high,
-                "low_kv": low,
-                "source_rows": [source_id],
-                "status": "unconfirmed",
-                "accepted": False,
-                "note": "Ratio values are proposals only; assign them to voltage levels manually.",
-            }
-        )
-        for side, kv in (("hv", high), ("lv", low)):
-            review["voltage_levels"].append(
-                {
-                    "id": f"vl-ratio-{slug}-{side}",
-                    "voltage_level_role": side,
-                    "name": None,
-                    "kv": kv,
-                    "arrangement": None,
-                    "busbars": [],
-                    "accepted": False,
+        ratio_rows.append((index, row, high, low))
+
+    assigned_ratio = False
+    if (
+        len(ratio_rows) == 1
+        and "gis" in level_specs
+        and "outgoing" in level_specs
+        and "gis" not in kv_conflicts
+        and "outgoing" not in kv_conflicts
+    ):
+        index, row, high, low = ratio_rows[0]
+        gis_level = level_specs["gis"]
+        outgoing_level = level_specs["outgoing"]
+        if gis_level["kv"] in {None, high} and outgoing_level["kv"] in {None, low}:
+            source_id = _row_id(row, index)
+            for level, value in ((gis_level, high), (outgoing_level, low)):
+                level["kv"] = value
+                level["source_rows"].append(source_id)
+                level["kv_proposal"] = {
+                    "value": value,
                     "source_rows": [source_id],
                     "status": "unconfirmed",
-                    "proposal": "transformer_ratio",
+                }
+            report(
+                row,
+                index,
+                "review-input.voltage_levels[].kv_proposal",
+                "single transformer ratio proposed for the unique GIS/HV and outgoing/LV levels",
+            )
+            assigned_ratio = True
+
+    if not assigned_ratio:
+        for index, row, high, low in ratio_rows:
+            source_id = _row_id(row, index)
+            slug = re.sub(r"[^a-z0-9]+", "-", source_id.casefold()).strip("-")
+            review["transformer_voltage_candidates"].append(
+                {
+                    "id": f"ratio-{slug}",
+                    "high_kv": high,
+                    "low_kv": low,
+                    "source_rows": [source_id],
+                    "status": "unconfirmed",
+                    "accepted": False,
+                    "note": "Ratio values are candidates only; assign them to voltage levels manually.",
                 }
             )
-        report(row, index, f"review-input.transformer_voltage_candidates[ratio-{slug}]")
+            report(
+                row,
+                index,
+                f"review-input.transformer_voltage_candidates[ratio-{slug}]",
+                "ratio cannot be assigned unambiguously to one GIS/HV and outgoing/LV level",
+            )
+
+    level_proposals = [
+        (level, level.get("template_set", {}).get("value"))
+        for level in level_specs.values()
+    ]
+    base_template_set: str | None = None
+    if level_proposals and all(name for _, name in level_proposals):
+        names = {name for _, name in level_proposals}
+        if len(names) == 1:
+            base_template_set = next(iter(names))
+        elif (
+            level_specs.get("gis", {}).get("template_set", {}).get("value")
+            == "gis-double-bus-draft"
+            and level_specs.get("outgoing", {}).get("template_set", {}).get("value")
+            == "outgoing-switchgear-draft"
+        ):
+            base_template_set = "gis-double-bus-draft"
+    if base_template_set is not None:
+        review["template_set"] = {
+            "value": base_template_set,
+            "accepted": False,
+        }
+
+    review["voltage_levels"].extend(level_specs.values())
 
     level_ids = {role: spec["id"] for role, spec in level_specs.items()}
-
     def add_quantity(
         row: dict[str, Any] | None,
         section: str,
@@ -685,15 +762,41 @@ def _make_review_input(
                 else:
                     spare, _, spare_issue = _int_from_row(spare_row)
                     if spare_issue:
-                        quantity, issue = None, (
-                            "cable spare quantity is not established; "
-                            f"{spare_issue}"
-                        )
+                        if spare_row is not None and (
+                            _is_tbd(spare_row.get("value"))
+                            or spare_row.get("status") not in ACCEPTED_STATUSES
+                        ):
+                            spare_count = 0
+                            unresolved_quantities.append(
+                                {
+                                    "field": "GIS/Bays/Spare Equipped",
+                                    "row_index": row_indexes[id(spare_row)],
+                                    "raw_value": spare_row.get("value"),
+                                    "source_status": spare_row.get("status"),
+                                    "issue": spare_issue,
+                                    "blocking": False,
+                                }
+                            )
+                            report(
+                                spare_row,
+                                row_indexes[id(spare_row)],
+                                None,
+                                "spare quantity is TBD; no spare stubs were created",
+                            )
+                        else:
+                            quantity, issue = None, (
+                                "cable spare quantity is not established; "
+                                f"{spare_issue}"
+                            )
                     else:
                         assert spare is not None
                         spare_count = spare
                         quantity += spare
         if quantity is None or issue:
+            optional_count = any(
+                marker in f"{_normalise(section)} {_normalise(component)} {_normalise(parameter)}"
+                for marker in (" spare", "future ")
+            ) or _normalise(parameter) in {"future", "spare", "future feeder"}
             unresolved_quantities.append(
                 {
                     "field": f"{section}/{component}/{parameter}",
@@ -701,6 +804,7 @@ def _make_review_input(
                     "raw_value": row.get("value"),
                     "source_status": row.get("status"),
                     "issue": issue or "quantity unresolved",
+                    "blocking": not optional_count,
                 }
             )
             report(row, index, None, issue or "quantity unresolved; no stubs created")
@@ -712,6 +816,7 @@ def _make_review_input(
                     "row_index": index,
                     "raw_value": row.get("value"),
                     "issue": "quantity exceeds supported maximum 1000",
+                    "blocking": True,
                 }
             )
             report(row, index, None, "quantity exceeds supported maximum 1000")
@@ -722,6 +827,7 @@ def _make_review_input(
                 review["section_links"].append(
                     {
                         "id": f"{target.replace('.', '-')}-{ordinal:03d}",
+                        "name": None,
                         "voltage_level_id": level_id,
                         "type": None,
                         "template_id": None,
@@ -824,6 +930,7 @@ def _make_review_input(
                 "raw_value": future_row.get("value"),
                 "source_status": future_row.get("status"),
                 "issue": "future quantity requires an explicit manual override",
+                "blocking": False,
             }
         )
         report(
@@ -831,6 +938,81 @@ def _make_review_input(
             row_indexes[id(future_row)],
             None,
             "future quantity requires an explicit manual override",
+        )
+
+    outgoing_future_rows = [
+        row
+        for row in rows
+        if _normalise(row.get("section")) == "swgr"
+        and "future" in _normalise(row.get("component"))
+        and "feeder" in f"{_normalise(row.get('component'))} {_normalise(row.get('parameter'))}"
+    ]
+    outgoing_future_row = outgoing_future_rows[0] if len(outgoing_future_rows) == 1 else None
+    outgoing_future_duplicate = (
+        f"duplicate SWGR future-feeder fields ({len(outgoing_future_rows)} rows)"
+        if len(outgoing_future_rows) > 1
+        else None
+    )
+    if outgoing_future_duplicate:
+        unresolved_quantities.append(
+            {
+                "field": "SWGR/Future Feeder",
+                "issue": outgoing_future_duplicate,
+                "blocking": False,
+            }
+        )
+    if outgoing_future_row is not None:
+        index = row_indexes[id(outgoing_future_row)]
+        override_key = {
+            "voltage_level_id": level_ids.get("outgoing"),
+            "type": "outgoing",
+            "medium": None,
+            "proposed_status": "future",
+        }
+        unresolved_quantities.append(
+            {
+                "field": "SWGR/Future Feeder",
+                "row_index": index,
+                "raw_value": outgoing_future_row.get("value"),
+                "source_status": outgoing_future_row.get("status"),
+                "issue": "future feeder count requires an accepted manual quantity override",
+                "override_key": override_key,
+                "blocking": False,
+            }
+        )
+        report(
+            outgoing_future_row,
+            index,
+            "review-input.manual_overrides.bay_quantities[]",
+            "future outgoing feeder quantity is informational; an accepted manual override creates stubs",
+        )
+
+    unresolved_row_indexes = {
+        item.get("row_index")
+        for item in unresolved_quantities
+        if isinstance(item, dict) and item.get("row_index") is not None
+    }
+    for index, row in enumerate(rows):
+        labels = " ".join(
+            _normalise(row.get(key)) for key in ("section", "component", "parameter")
+        )
+        if not any(term in labels for term in ("spare", "future")):
+            continue
+        if row.get("status") in ACCEPTED_STATUSES and not _is_tbd(row.get("value")):
+            continue
+        if index in unresolved_row_indexes:
+            continue
+        unresolved_quantities.append(
+            {
+                "field": "/".join(
+                    str(row.get(key, "")) for key in ("section", "component", "parameter")
+                ),
+                "row_index": index,
+                "raw_value": row.get("value"),
+                "source_status": row.get("status"),
+                "issue": "optional spare/future quantity is TBD",
+                "blocking": False,
+            }
         )
 
     # Keep every extraction row visible, including fields with no safe mapping.
@@ -842,7 +1024,570 @@ def _make_review_input(
     # Arrange list members one per bay in generated JSON for straightforward
     # manual review. A user-supplied review file is retained byte-for-byte.
     review["unresolved_quantities"] = unresolved_quantities
+    _suggest_template_ids(review)
     return review, report_rows, unresolved_quantities
+
+
+def _suggest_template_ids(review: dict[str, Any]) -> None:
+    set_cache: dict[str, dict[str, Any]] = {}
+    default_set = review.get("template_set", {}).get("value")
+    levels = {
+        str(level.get("id")): level
+        for level in review.get("voltage_levels", [])
+        if isinstance(level, dict)
+    }
+
+    def templates_for(level: dict[str, Any]) -> list[dict[str, Any]]:
+        level_selection = level.get("template_set")
+        set_name = (
+            level_selection.get("value")
+            if isinstance(level_selection, dict) and level_selection.get("value")
+            else default_set
+        )
+        if not isinstance(set_name, str) or not set_name:
+            return []
+        if set_name not in set_cache:
+            try:
+                set_cache[set_name] = load_template_set(set_name)
+            except BayTemplateError:
+                return []
+        return set_cache[set_name].get("templates", [])
+
+    for bay in review.get("bays", []):
+        if not isinstance(bay, dict) or bay.get("template_id"):
+            continue
+        level = levels.get(str(bay.get("voltage_level_id")))
+        if level is None:
+            continue
+        matches = [
+            template
+            for template in templates_for(level)
+            if template.get("entity_type") == "bay"
+            and template.get("bay_type") == bay.get("type")
+            and (
+                bay.get("medium") is None
+                or template.get("medium") is None
+                or template.get("medium") == bay.get("medium")
+            )
+        ]
+        if len(matches) == 1:
+            bay["template_id"] = matches[0]["id"]
+            bay["template_id_proposal"] = matches[0]["id"]
+
+    for link in review.get("section_links", []):
+        if not isinstance(link, dict) or link.get("template_id"):
+            continue
+        level = levels.get(str(link.get("voltage_level_id")))
+        if level is None:
+            continue
+        matches = [
+            template
+            for template in templates_for(level)
+            if template.get("entity_type") == "section_link"
+            and template.get("section_link_type") == link.get("type")
+        ]
+        if len(matches) == 1:
+            link["template_id"] = matches[0]["id"]
+            link["template_id_proposal"] = matches[0]["id"]
+
+
+def _has_review_edits(item: dict[str, Any], group: str) -> bool:
+    if item.get("accepted") is True or item.get("name"):
+        return True
+    if group == "bays":
+        scope = item.get("source_scope", {})
+        if isinstance(scope, dict) and any(
+            item.get(key) != scope.get(key)
+            for key in ("type", "medium", "voltage_level_id", "proposed_status")
+            if key in scope
+        ):
+            return True
+        return bool(
+            (
+                item.get("template_id")
+                and item.get("template_id") != item.get("template_id_proposal")
+            )
+            or item.get("bus_connections")
+            or item.get("overrides")
+            or item.get("ratings")
+        )
+    if group == "section_links":
+        return bool(
+            (
+                item.get("template_id")
+                and item.get("template_id") != item.get("template_id_proposal")
+            )
+            or item.get("type")
+            or item.get("from")
+            or item.get("to")
+        )
+    if group == "transformers":
+        return bool(item.get("hv") or item.get("lv") or item.get("rating_mva"))
+    if group == "voltage_levels":
+        return bool(
+            item.get("kv")
+            or item.get("arrangement")
+            or item.get("template_set", {}).get("accepted")
+            or item.get("busbars")
+        )
+    if group == "busbars":
+        return bool(item.get("name") or item.get("sections"))
+    return False
+
+
+def _merge_review_list(
+    generated: list[Any],
+    previous: list[Any],
+    group: str,
+    conflicts: list[dict[str, Any]],
+) -> tuple[list[Any], set[tuple[str, str]]]:
+    previous_by_id = {
+        str(item.get("id")): item
+        for item in previous
+        if isinstance(item, dict) and item.get("id") is not None
+    }
+    merged: list[Any] = []
+    edited_ids: set[tuple[str, str]] = set()
+    seen: set[str] = set()
+    for generated_item in generated:
+        if not isinstance(generated_item, dict) or generated_item.get("id") is None:
+            merged.append(copy.deepcopy(generated_item))
+            continue
+        item_id = str(generated_item["id"])
+        seen.add(item_id)
+        previous_item = previous_by_id.get(item_id)
+        if previous_item is None:
+            merged.append(copy.deepcopy(generated_item))
+            continue
+        combined = copy.deepcopy(generated_item)
+        combined.update(copy.deepcopy(previous_item))
+        if group == "voltage_levels":
+            combined["busbars"], nested_edited = _merge_review_list(
+                generated_item.get("busbars", []),
+                previous_item.get("busbars", []),
+                "busbars",
+                conflicts,
+            )
+            edited_ids.update(nested_edited)
+        elif group == "busbars":
+            combined["sections"] = copy.deepcopy(
+                previous_item.get("sections", generated_item.get("sections", []))
+            )
+        if previous_item != generated_item and _has_review_edits(previous_item, group):
+            edited_ids.add((group, item_id))
+        merged.append(combined)
+    for item in previous:
+        if not isinstance(item, dict) or item.get("id") is None:
+            continue
+        item_id = str(item["id"])
+        if item_id in seen:
+            continue
+        manual_stub = (
+            group == "bays"
+            and item.get("source_status") == "MANUAL_OVERRIDE"
+            and item.get("quantity_unconfirmed") is True
+        )
+        if not manual_stub and not _has_review_edits(item, group):
+            continue
+        merged.append(copy.deepcopy(item))
+        if _has_review_edits(item, group):
+            edited_ids.add((group, item_id))
+            if not manual_stub:
+                conflicts.append(
+                    {
+                        "field": f"review_input.{group}[{item_id}]",
+                        "issue": "edited item no longer matches an extraction stub; preserved for review",
+                        "blocking": group in {"bays", "section_links", "transformers"},
+                    }
+                )
+    return merged, edited_ids
+
+
+def _merge_review_inputs(
+    generated: dict[str, Any],
+    previous: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]], set[tuple[str, str]]]:
+    merged = copy.deepcopy(generated)
+    conflicts: list[dict[str, Any]] = []
+    edited_ids: set[tuple[str, str]] = set()
+    for key in ("template_set", "accept_groups", "project_profile", "manual_overrides"):
+        if key in previous:
+            merged[key] = copy.deepcopy(previous[key])
+    if "source_sha256" in previous:
+        merged["source_sha256"] = previous["source_sha256"]
+    for key in ("voltage_levels", "bays", "section_links", "transformers"):
+        merged[key], edited = _merge_review_list(
+            generated.get(key, []),
+            previous.get(key, []),
+            key,
+            conflicts,
+        )
+        edited_ids.update(edited)
+    for key in ("transformer_voltage_candidates",):
+        merged[key], edited = _merge_review_list(
+            generated.get(key, []),
+            previous.get(key, []),
+            key,
+            conflicts,
+        )
+        edited_ids.update(edited)
+    return merged, conflicts, edited_ids
+
+
+def _quantity_prefix(item: dict[str, Any]) -> str | None:
+    bay_type = item.get("type")
+    medium = item.get("medium")
+    if bay_type == "line":
+        if medium not in {"overhead", "cable"}:
+            return None
+        prefix = f"line-{medium}"
+    elif isinstance(bay_type, str) and bay_type:
+        prefix = bay_type.replace("_", "-")
+    else:
+        return None
+    if item.get("proposed_status", "in_service") == "future":
+        prefix += "-future"
+    return prefix
+
+
+def _override_stubs(
+    override: dict[str, Any],
+    count: int,
+) -> list[dict[str, Any]]:
+    prefix = _quantity_prefix(override)
+    if prefix is None:
+        return []
+    bay_type = override["type"]
+    status = override.get("proposed_status", "in_service")
+    stubs: list[dict[str, Any]] = []
+    for ordinal in range(1, count + 1):
+        stub = {
+            "id": f"{prefix}-bay-{ordinal:03d}",
+            "type": bay_type,
+            "name": None,
+            "voltage_level_id": override["voltage_level_id"],
+            "template_id": None,
+            "bus_connections": [],
+            "accepted": False,
+            "source_status": "MANUAL_OVERRIDE",
+            "source_rows": [],
+            "proposed_status": status,
+            "source_scope": {
+                "type": bay_type,
+                "medium": override.get("medium"),
+                "voltage_level_id": override["voltage_level_id"],
+                "proposed_status": status,
+            },
+            "quantity_unconfirmed": True,
+            "quantity_override": True,
+        }
+        if bay_type == "line":
+            stub["medium"] = override["medium"]
+        stubs.append(stub)
+    return stubs
+
+
+def _same_quantity_group(
+    bay: dict[str, Any],
+    override: dict[str, Any],
+) -> bool:
+    if bay.get("voltage_level_id") != override.get("voltage_level_id"):
+        return False
+    if bay.get("type") != override.get("type"):
+        return False
+    if bay.get("medium") != override.get("medium"):
+        return False
+    future_override = override.get("proposed_status") == "future"
+    return (bay.get("proposed_status") == "future") == future_override
+
+
+def _validate_quantity_override(
+    override: dict[str, Any],
+    index: int,
+) -> tuple[int | None, str | None]:
+    path = f"review_input.manual_overrides.bay_quantities[{index}]"
+    level_id = override.get("voltage_level_id")
+    bay_type = override.get("type")
+    if not isinstance(level_id, str) or not level_id:
+        return None, f"{path}.voltage_level_id: choose a voltage level"
+    if not isinstance(bay_type, str) or not bay_type:
+        return None, f"{path}.type: choose a bay type"
+    if bay_type not in BAY_TYPES:
+        return None, f"{path}.type: unknown bay type {bay_type!r}"
+    if bay_type == "line" and override.get("medium") not in {"overhead", "cable"}:
+        return None, f"{path}.medium: choose overhead or cable for a line"
+    if bay_type != "line" and override.get("medium") is not None:
+        return None, f"{path}.medium: only valid for a line bay"
+    status = override.get("proposed_status", "in_service")
+    if status not in {"in_service", "spare", "future"}:
+        return None, f"{path}.proposed_status: expected in_service, spare, or future"
+    raw_count = override.get("value")
+    if isinstance(raw_count, bool):
+        count = None
+    else:
+        parse_int, _ = _planner_quantity_helpers()
+        count = parse_int(raw_count)
+    if count is None or count > 1000:
+        return None, f"{path}.value: accepted override must be an integer from 0 to 1000"
+    return count, None
+
+
+def _apply_bay_quantity_overrides(
+    review: dict[str, Any],
+    edited_ids: set[tuple[str, str]],
+    unresolved: list[dict[str, Any]],
+) -> None:
+    overrides = review.get("manual_overrides", {}).get("bay_quantities", [])
+    if not isinstance(overrides, list):
+        unresolved.append(
+            {
+                "field": "manual_overrides.bay_quantities",
+                "issue": "expected an array",
+                "blocking": True,
+            }
+        )
+        return
+    accepted: dict[tuple[str, str, str | None, bool], tuple[int, dict[str, Any], int]] = {}
+    for index, override in enumerate(overrides):
+        if not isinstance(override, dict):
+            unresolved.append(
+                {
+                    "field": f"manual_overrides.bay_quantities[{index}]",
+                    "issue": "expected an object",
+                    "blocking": True,
+                }
+            )
+            continue
+        if override.get("accepted") is not True:
+            continue
+        count, issue = _validate_quantity_override(override, index)
+        if issue:
+            unresolved.append(
+                {
+                    "field": f"manual_overrides.bay_quantities[{index}]",
+                    "raw_value": override.get("value"),
+                    "issue": issue,
+                    "blocking": True,
+                }
+            )
+            continue
+        key = (
+            override["voltage_level_id"],
+            override["type"],
+            override.get("medium"),
+            override.get("proposed_status", "in_service") == "future",
+        )
+        if key in accepted:
+            unresolved.append(
+                {
+                    "field": f"manual_overrides.bay_quantities[{index}]",
+                    "issue": "multiple accepted overrides target the same level, type, and status",
+                    "blocking": True,
+                }
+            )
+            continue
+        accepted[key] = (count, override, index)
+
+    level_ids = {
+        str(level.get("id"))
+        for level in review.get("voltage_levels", [])
+        if isinstance(level, dict)
+    }
+    bays = review.get("bays", [])
+    for count, override, index in accepted.values():
+        if override["voltage_level_id"] not in level_ids:
+            unresolved.append(
+                {
+                    "field": f"manual_overrides.bay_quantities[{index}].voltage_level_id",
+                    "issue": "override references an unknown voltage level",
+                    "blocking": True,
+                }
+            )
+            continue
+        prefix = _quantity_prefix(override)
+        if prefix is None:
+            unresolved.append(
+                {
+                    "field": f"manual_overrides.bay_quantities[{index}].type",
+                    "issue": "unknown bay type or missing line medium",
+                    "blocking": True,
+                }
+            )
+            continue
+        group_bays = [
+            bay
+            for bay in bays
+            if isinstance(bay, dict)
+            and bay.get("voltage_level_id") == override["voltage_level_id"]
+            and (
+                _same_quantity_group(bay, override)
+                or (
+                    isinstance(bay.get("id"), str)
+                    and bay["id"].startswith(f"{prefix}-")
+                )
+            )
+        ]
+        existing_by_id = {bay.get("id"): bay for bay in group_bays}
+        wanted = _override_stubs(override, count)
+        result = [
+            bay
+            for bay in bays
+            if not (
+                isinstance(bay, dict)
+                and bay.get("voltage_level_id") == override["voltage_level_id"]
+                and (
+                    _same_quantity_group(bay, override)
+                    or (
+                        isinstance(bay.get("id"), str)
+                        and bay["id"].startswith(f"{prefix}-")
+                    )
+                )
+            )
+        ]
+        wanted_ids = {stub["id"] for stub in wanted}
+        for stub in wanted:
+            existing = existing_by_id.get(stub["id"])
+            if existing is not None:
+                stub.update(copy.deepcopy(existing))
+                stub["source_status"] = "MANUAL_OVERRIDE"
+                stub["quantity_override"] = True
+            result.append(stub)
+        for existing in group_bays:
+            if existing.get("id") in wanted_ids:
+                continue
+            if (
+                ("bays", str(existing.get("id"))) in edited_ids
+                or _has_review_edits(existing, "bays")
+            ):
+                result.append(existing)
+                conflict = {
+                    "field": f"review_input.bays[{existing.get('id')}]",
+                    "issue": (
+                        f"accepted quantity override is {count}, but this edited stub "
+                        "would be removed; edit or remove it explicitly"
+                    ),
+                    "blocking": True,
+                    "override": {
+                        "voltage_level_id": override["voltage_level_id"],
+                        "type": override["type"],
+                        "medium": override.get("medium"),
+                        "proposed_status": override.get("proposed_status", "in_service"),
+                        "value": override.get("value"),
+                    },
+                }
+                unresolved.append(conflict)
+        bays = result
+        override["applied_count"] = count
+        for row in review.get("unresolved_quantities", []):
+            if (
+                isinstance(row, dict)
+                and row.get("override_key")
+                == {
+                    "voltage_level_id": override["voltage_level_id"],
+                    "type": override["type"],
+                    "medium": override.get("medium"),
+                    "proposed_status": override.get("proposed_status", "in_service"),
+                }
+            ):
+                row["override"] = {
+                    "value": override.get("value"),
+                    "accepted": True,
+                    "created_stubs": count,
+                }
+    review["bays"] = bays
+    _suggest_template_ids(review)
+
+
+def _apply_legacy_future_override(
+    review: dict[str, Any],
+    edited_ids: set[tuple[str, str]],
+    unresolved: list[dict[str, Any]],
+) -> None:
+    manual = review.get("manual_overrides", {})
+    override = manual.get("future_bays", {}) if isinstance(manual, dict) else {}
+    if not isinstance(override, dict) or override.get("accepted") is not True:
+        return
+    raw_count = override.get("value")
+    if isinstance(raw_count, bool):
+        count = None
+    else:
+        parse_int, _ = _planner_quantity_helpers()
+        count = parse_int(raw_count)
+    if count is None or count > 200:
+        unresolved.append(
+            {
+                "field": "manual_overrides.future_bays.value",
+                "raw_value": raw_count,
+                "issue": "accepted legacy future-bay override must be an integer from 0 to 200",
+                "blocking": True,
+            }
+        )
+        return
+    bays = review.get("bays", [])
+    existing = {
+        bay.get("id"): bay
+        for bay in bays
+        if isinstance(bay, dict)
+        and isinstance(bay.get("id"), str)
+        and bay["id"].startswith("future-bay-")
+    }
+    wanted = []
+    for ordinal in range(1, count + 1):
+        item_id = f"future-bay-{ordinal:03d}"
+        stub = {
+            "id": item_id,
+            "type": None,
+            "name": None,
+            "voltage_level_id": None,
+            "template_id": None,
+            "bus_connections": [],
+            "proposed_status": "future",
+            "source_status": "MANUAL_OVERRIDE",
+            "source_rows": [],
+            "quantity_unconfirmed": True,
+            "quantity_override": True,
+            "accepted": False,
+        }
+        if item_id in existing:
+            stub.update(copy.deepcopy(existing[item_id]))
+            stub["source_status"] = "MANUAL_OVERRIDE"
+            stub["quantity_override"] = True
+        wanted.append(stub)
+    wanted_ids = {item["id"] for item in wanted}
+    result = [
+        bay
+        for bay in bays
+        if not (
+            isinstance(bay, dict)
+            and isinstance(bay.get("id"), str)
+            and bay["id"].startswith("future-bay-")
+        )
+    ]
+    for item_id, bay in existing.items():
+        if item_id in wanted_ids:
+            continue
+        if ("bays", str(item_id)) in edited_ids or _has_review_edits(bay, "bays"):
+            result.append(bay)
+            unresolved.append(
+                {
+                    "field": f"review_input.bays[{item_id}]",
+                    "raw_value": raw_count,
+                    "issue": (
+                        f"accepted future-bay override is {count}, but this edited stub "
+                        "would be removed; edit or remove it explicitly"
+                    ),
+                    "blocking": True,
+                }
+            )
+    result.extend(wanted)
+    review["bays"] = result
+    for entry in unresolved:
+        if entry.get("field") == "GIS/Bays/Future":
+            entry["override"] = {
+                "value": raw_count,
+                "accepted": True,
+                "created_stubs": count,
+            }
 
 
 def _load_review_input(path: Path) -> dict[str, Any]:
@@ -890,11 +1635,46 @@ def _load_review_input(path: Path) -> dict[str, Any]:
         raise AdapterError(
             "$.review_input.manual_overrides.future_bays.accepted: expected a boolean"
         )
+    quantities = manual.get("bay_quantities", [])
+    if not isinstance(quantities, list):
+        raise AdapterError(
+            "$.review_input.manual_overrides.bay_quantities: expected an array"
+        )
+    for index, override in enumerate(quantities):
+        if not isinstance(override, dict):
+            raise AdapterError(
+                f"$.review_input.manual_overrides.bay_quantities[{index}]: expected an object"
+            )
+        if "accepted" in override and not isinstance(override["accepted"], bool):
+            raise AdapterError(
+                f"$.review_input.manual_overrides.bay_quantities[{index}].accepted: "
+                "expected a boolean"
+            )
     return data
 
 
 def _accepted(item: dict[str, Any], group_name: str, review: dict[str, Any]) -> bool:
     return item.get("accepted") is True or review.get("accept_groups", {}).get(group_name) is True
+
+
+def _section_values(value: Any) -> list[Any]:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return [{"id": f"S{index}"} for index in range(1, max(value, 0) + 1)]
+    return value if isinstance(value, list) else []
+
+
+def _endpoint_value(value: Any) -> Any:
+    if isinstance(value, str):
+        match = re.fullmatch(r"\s*([^:\s]+)\s*:\s*([^:\s]+)\s*", value)
+        if match:
+            return {"busbar_id": match.group(1), "section_id": match.group(2)}
+    return value
+
+
+def _connection_values(value: Any) -> list[Any]:
+    if not isinstance(value, list):
+        return []
+    return [_endpoint_value(endpoint) for endpoint in value]
 
 
 def _model_from_review(
@@ -931,27 +1711,42 @@ def _model_from_review(
             continue
         level = {
             "id": item.get("id"),
+            "name": item.get("name"),
             "kv": item.get("kv"),
             "arrangement": item.get("arrangement"),
             "busbars": [
                 {
                     "id": busbar.get("id"),
-                    **({"name": busbar["name"]} if busbar.get("name") else {}),
+                    "name": busbar.get("name"),
                     "sections": [
                         {
                             "id": section.get("id"),
                             **({"name": section["name"]} if section.get("name") else {}),
                         }
-                        for section in busbar.get("sections", [])
+                        for section in _section_values(busbar.get("sections"))
+                        if isinstance(section, dict)
                     ],
                 }
                 for busbar in item.get("busbars", [])
+                if isinstance(busbar, dict)
             ],
             "section_links": [],
             "bays": [],
         }
-        if item.get("name"):
-            level["name"] = item["name"]
+        level_template = item.get("template_set")
+        if isinstance(level_template, dict) and isinstance(
+            level_template.get("value"), str
+        ):
+            selected_level_set = level_template["value"]
+            if (
+                selected_level_set != template_set
+                and (
+                    level_template.get("accepted") is True
+                    or _accepted(item, "voltage_levels", review)
+                    or review.get("accept_groups", {}).get("template_set") is True
+                )
+            ):
+                level["template_set"] = selected_level_set
         levels[str(item.get("id"))] = level
         model["voltage_levels"].append(level)
 
@@ -971,9 +1766,10 @@ def _model_from_review(
             continue
         bay = {
             "id": item.get("id"),
+            "name": item.get("name"),
             "type": item.get("type"),
             "template_id": item.get("template_id"),
-            "bus_connections": item.get("bus_connections", []),
+            "bus_connections": _connection_values(item.get("bus_connections", [])),
         }
         if item.get("name"):
             bay["name"] = item["name"]
@@ -1000,15 +1796,15 @@ def _model_from_review(
                 f"review_input.section_links[{index}].voltage_level_id: choose an accepted voltage level"
             )
             continue
-        level["section_links"].append(
-            {
+        link = {
                 "id": item.get("id"),
+                "name": item.get("name"),
                 "type": item.get("type"),
                 "template_id": item.get("template_id"),
-                "from": item.get("from"),
-                "to": item.get("to"),
+                "from": _endpoint_value(item.get("from")),
+                "to": _endpoint_value(item.get("to")),
             }
-        )
+        level["section_links"].append(link)
 
     for index, item in enumerate(review.get("transformers", [])):
         if not isinstance(item, dict):
@@ -1021,11 +1817,10 @@ def _model_from_review(
             continue
         transformer = {
             "id": item.get("id"),
+            "name": item.get("name"),
             "hv": item.get("hv"),
             "lv": item.get("lv"),
         }
-        if item.get("name"):
-            transformer["name"] = item["name"]
         if item.get("rating_mva") is not None:
             transformer["rating_mva"] = item["rating_mva"]
         model["transformers"].append(transformer)
@@ -1077,6 +1872,235 @@ def _validation_missing(model: dict[str, Any]) -> list[str]:
     except StationModelError as exc:
         return list(exc.errors)
     return []
+
+
+def _review_missing(review: dict[str, Any]) -> list[str]:
+    missing: list[str] = []
+    station_template = review.get("template_set")
+    station_set_value = (
+        station_template.get("value")
+        if isinstance(station_template, dict)
+        else None
+    )
+    if not isinstance(station_set_value, str) or not station_set_value.strip():
+        missing.append("review_input.template_set.value: choose a station template set")
+    elif not _accepted(station_template, "template_set", review):
+        missing.append("review_input.template_set.accepted: explicit acceptance required")
+
+    levels = review.get("voltage_levels", [])
+    if not levels:
+        missing.append("review_input.voltage_levels: add a voltage level")
+    level_ids = {
+        str(level.get("id")): index
+        for index, level in enumerate(levels)
+        if isinstance(level, dict) and level.get("id") is not None
+    }
+
+    def endpoint_ready(value: Any) -> bool:
+        endpoint = _endpoint_value(value)
+        return (
+            isinstance(endpoint, dict)
+            and isinstance(endpoint.get("busbar_id"), str)
+            and bool(endpoint["busbar_id"])
+            and isinstance(endpoint.get("section_id"), str)
+            and bool(endpoint["section_id"])
+        )
+
+    for index, level in enumerate(levels):
+        path = f"review_input.voltage_levels[{index}]"
+        if not isinstance(level, dict):
+            missing.append(f"{path}: expected an object")
+            continue
+        level_name = level.get("id", index)
+        if not _accepted(level, "voltage_levels", review):
+            missing.append(f"{path}.accepted: explicit acceptance required")
+        kv = level.get("kv")
+        if (
+            not isinstance(kv, (int, float))
+            or isinstance(kv, bool)
+            or not math.isfinite(kv)
+            or kv <= 0
+        ):
+            missing.append(f"{path}.kv: provide a positive nominal/system voltage")
+        if not level.get("arrangement"):
+            missing.append(f"{path}.arrangement: choose a bus arrangement")
+        elif level.get("arrangement") not in {
+            "single_busbar",
+            "double_busbar",
+            "multiple_busbar",
+        }:
+            missing.append(f"{path}.arrangement: choose a supported bus arrangement")
+        level_template = level.get("template_set")
+        level_set = (
+            level_template.get("value")
+            if isinstance(level_template, dict)
+            else None
+        )
+        effective_set = level_set or station_set_value
+        if not isinstance(effective_set, str) or not effective_set.strip():
+            missing.append(f"{path}.template_set: choose a template set for {level_name}")
+        elif (
+            isinstance(level_template, dict)
+            and level_set
+            and level_set != station_set_value
+            and not (
+                level_template.get("accepted") is True
+                or _accepted(level, "voltage_levels", review)
+                or review.get("accept_groups", {}).get("template_set") is True
+            )
+        ):
+            missing.append(f"{path}.template_set.accepted: explicit acceptance required")
+        busbars = level.get("busbars")
+        if not isinstance(busbars, list) or not busbars:
+            missing.append(f"{path}.busbars: add at least one busbar")
+            missing.append(f"{path}.busbars[*].sections: define sections for each busbar")
+            continue
+        expected_busbars = {
+            "single_busbar": 1,
+            "double_busbar": 2,
+        }.get(level.get("arrangement"))
+        if expected_busbars is not None and len(busbars) != expected_busbars:
+            missing.append(
+                f"{path}.busbars: {level.get('arrangement')} requires "
+                f"{expected_busbars} busbar(s)"
+            )
+        elif level.get("arrangement") == "multiple_busbar" and len(busbars) < 3:
+            missing.append(f"{path}.busbars: multiple_busbar requires at least three")
+        for busbar_index, busbar in enumerate(busbars):
+            busbar_path = f"{path}.busbars[{busbar_index}]"
+            if not isinstance(busbar, dict):
+                missing.append(f"{busbar_path}: expected an object")
+                continue
+            sections = busbar.get("sections")
+            if isinstance(sections, int) and not isinstance(sections, bool):
+                if sections < 1:
+                    missing.append(f"{busbar_path}.sections: provide a positive count")
+            elif not isinstance(sections, list) or not sections:
+                missing.append(f"{busbar_path}.sections: provide sections or a positive count")
+            elif any(
+                not isinstance(section, dict)
+                or not isinstance(section.get("id"), str)
+                or not section["id"]
+                for section in sections
+            ):
+                missing.append(f"{busbar_path}.sections: every section needs an id")
+
+    for index, bay in enumerate(review.get("bays", [])):
+        path = f"review_input.bays[{index}]"
+        if not isinstance(bay, dict):
+            missing.append(f"{path}: expected an object")
+            continue
+        if not _accepted(bay, "bays", review):
+            missing.append(f"{path}.accepted: explicit acceptance required")
+        if not bay.get("type"):
+            missing.append(f"{path}.type: choose a bay type")
+        elif bay.get("type") not in BAY_TYPES:
+            missing.append(f"{path}.type: choose a supported bay type")
+        if bay.get("type") == "line" and bay.get("medium") not in {
+            "overhead",
+            "cable",
+        }:
+            missing.append(f"{path}.medium: choose overhead or cable")
+        if not bay.get("template_id"):
+            missing.append(f"{path}.template_id: choose a template")
+        level_id = bay.get("voltage_level_id")
+        if not isinstance(level_id, str) or level_id not in level_ids:
+            missing.append(f"{path}.voltage_level_id: choose a voltage level")
+        connections = bay.get("bus_connections")
+        if not isinstance(connections, list) or not connections:
+            missing.append(f"{path}.bus_connections: provide explicit bus connections")
+        elif any(not endpoint_ready(endpoint) for endpoint in connections):
+            missing.append(f"{path}.bus_connections: use busbar:section or explicit endpoints")
+        elif bay.get("type") == "bus_coupler" and len(connections) != 2:
+            missing.append(f"{path}.bus_connections: bus_coupler needs two explicit connections")
+
+    for index, link in enumerate(review.get("section_links", [])):
+        path = f"review_input.section_links[{index}]"
+        if not isinstance(link, dict):
+            missing.append(f"{path}: expected an object")
+            continue
+        if not _accepted(link, "section_links", review):
+            missing.append(f"{path}.accepted: explicit acceptance required")
+        if not link.get("type"):
+            missing.append(f"{path}.type: choose breaker or disconnector")
+        elif link.get("type") not in {"breaker", "disconnector"}:
+            missing.append(f"{path}.type: choose breaker or disconnector")
+        if not link.get("template_id"):
+            missing.append(f"{path}.template_id: choose a template")
+        if not isinstance(link.get("voltage_level_id"), str) or str(
+            link.get("voltage_level_id")
+        ) not in level_ids:
+            missing.append(f"{path}.voltage_level_id: choose a voltage level")
+        if not endpoint_ready(link.get("from")):
+            missing.append(f"{path}.from: provide a section endpoint")
+        if not endpoint_ready(link.get("to")):
+            missing.append(f"{path}.to: provide a section endpoint")
+
+    for index, transformer in enumerate(review.get("transformers", [])):
+        path = f"review_input.transformers[{index}]"
+        if not isinstance(transformer, dict):
+            missing.append(f"{path}: expected an object")
+            continue
+        if not _accepted(transformer, "transformers", review):
+            missing.append(f"{path}.accepted: explicit acceptance required")
+        for side in ("hv", "lv"):
+            end = transformer.get(side)
+            if (
+                not isinstance(end, dict)
+                or not isinstance(end.get("voltage_level_id"), str)
+                or not end.get("voltage_level_id")
+                or not isinstance(end.get("bay_id"), str)
+                or not end.get("bay_id")
+            ):
+                missing.append(
+                    f"{path}.{side}: provide explicit voltage_level_id and bay_id"
+                )
+    transformer_end_bays = {
+        str(end.get("bay_id"))
+        for transformer in review.get("transformers", [])
+        if isinstance(transformer, dict)
+        for side in ("hv", "lv")
+        if isinstance((end := transformer.get(side)), dict) and end.get("bay_id")
+    }
+    for index, bay in enumerate(review.get("bays", [])):
+        if (
+            isinstance(bay, dict)
+            and bay.get("type") in {"transformer_hv", "transformer_lv"}
+            and str(bay.get("id")) not in transformer_end_bays
+        ):
+            missing.append(
+                f"review_input.bays[{index}]: assign this transformer bay to an explicit transformer end"
+            )
+    return missing
+
+
+def _missing_groups(
+    missing: list[str],
+    review: dict[str, Any],
+) -> dict[str, list[str]]:
+    groups: dict[str, list[str]] = {}
+    patterns = (
+        ("voltage_levels", "Voltage level"),
+        ("bays", "Bay"),
+        ("section_links", "Section link"),
+        ("transformers", "Transformer"),
+    )
+    for field in missing:
+        group_name = "Station / review"
+        for key, label in patterns:
+            match = re.search(rf"review_input\.{key}\[(\d+)\]", field)
+            if match:
+                index = int(match.group(1))
+                items = review.get(key, [])
+                item_id = (
+                    items[index].get("id")
+                    if index < len(items) and isinstance(items[index], dict)
+                    else index
+                )
+                group_name = f"{label} {item_id}"
+                break
+        groups.setdefault(group_name, []).append(field)
+    return groups
 
 
 def _write_new(path: Path, value: dict[str, Any]) -> None:
@@ -1152,57 +2176,20 @@ def run_adapter(
         data,
         source_hash,
     )
-    review = supplied_review if supplied_review is not None else generated_review
-    if supplied_review is not None:
-        manual_future = review.get("manual_overrides", {}).get("future_bays", {})
-        if isinstance(manual_future, dict) and manual_future.get("accepted") is True:
-            parse_int, _ = _planner_quantity_helpers()
-            raw_future_count = manual_future.get("value")
-            future_count = (
-                None
-                if isinstance(raw_future_count, bool)
-                else parse_int(raw_future_count)
-            )
-            if future_count is None or future_count > 200:
-                unresolved_quantities.append(
-                    {
-                        "field": "manual_overrides.future_bays.value",
-                        "raw_value": manual_future.get("value"),
-                        "issue": "accepted manual future-bay override must be an integer from 0 to 200",
-                    }
-                )
-            else:
-                unresolved_quantities = [
-                    item
-                    for item in unresolved_quantities
-                    if item.get("field") != "GIS/Bays/Future"
-                ]
-                for item in row_report:
-                    if (
-                        item["field"].get("section") == "GIS"
-                        and item["field"].get("component") == "Bays"
-                        and item["field"].get("parameter") == "Future"
-                    ):
-                        item["note"] = "extraction future quantity replaced by accepted manual override"
-                existing_ids = {item.get("id") for item in review.get("bays", [])}
-                for ordinal in range(1, future_count + 1):
-                    item_id = f"future-bay-{ordinal:03d}"
-                    if item_id in existing_ids:
-                        continue
-                    review["bays"].append(
-                        {
-                            "id": item_id,
-                            "type": None,
-                            "voltage_level_id": None,
-                            "template_id": None,
-                            "bus_connections": [],
-                            "proposed_status": "future",
-                            "source_status": "MANUAL_OVERRIDE",
-                            "source_rows": [],
-                            "quantity_unconfirmed": True,
-                            "accepted": False,
-                        }
-                    )
+    merge_conflicts: list[dict[str, Any]] = []
+    edited_ids: set[tuple[str, str]] = set()
+    if supplied_review is None:
+        review = generated_review
+    else:
+        review, merge_conflicts, edited_ids = _merge_review_inputs(
+            generated_review,
+            supplied_review,
+        )
+    review["unresolved_quantities"] = unresolved_quantities
+    unresolved_quantities.extend(merge_conflicts)
+    _apply_legacy_future_override(review, edited_ids, unresolved_quantities)
+    _apply_bay_quantity_overrides(review, edited_ids, unresolved_quantities)
+    _suggest_template_ids(review)
     hash_mismatch = (
         supplied_review is not None
         and supplied_review["source_sha256"] != source_hash
@@ -1217,15 +2204,27 @@ def run_adapter(
 
     profile = _profile_from_review(review)
     model, acceptance_missing = _model_from_review(review, "project-profile.json")
-    missing = acceptance_missing + _validation_missing(model)
-    missing.extend(
-        (
-            f"$.rows[{item['row_index']}].value: {item['field']}: {item['issue']}"
-            if "row_index" in item
-            else f"$.rows: {item['field']}: {item['issue']}"
-        )
-        for item in unresolved_quantities
+    missing = (
+        _review_missing(review)
+        + acceptance_missing
+        + _validation_missing(model)
+        + [
+            (
+                f"$.rows[{item['row_index']}].value: {item['field']}: {item['issue']}"
+                if "row_index" in item
+                else f"$.rows: {item['field']}: {item['issue']}"
+            )
+            for item in unresolved_quantities
+            if item.get("blocking", True)
+        ]
     )
+    missing = sorted(set(missing))
+    for item in unresolved_quantities:
+        if not item.get("blocking", True):
+            warnings.append(
+                f"{item.get('field')}: {item.get('issue')} "
+                f"(raw value: {item.get('raw_value')!r})"
+            )
 
     output.mkdir(parents=True, exist_ok=True)
     profile_path = output / "project-profile.json"
@@ -1259,6 +2258,7 @@ def run_adapter(
         "unresolved_quantities": unresolved_quantities,
         "mapping_table": list(FIELD_MAPPINGS),
         "missing_fields": sorted(set(missing)),
+        "missing_groups": _missing_groups(missing, review),
         "unmatched_extraction_fields": [
             item
             for item in row_report
@@ -1271,7 +2271,6 @@ def run_adapter(
             "$.voltage_levels[*].bays[*].bus_connections",
             "$.voltage_levels[*].section_links[*].type/from/to",
             "$.transformers[*].hv/lv",
-            "$.template_set",
         ],
         "unmatched_profile_fields": [
             "Per-core CT details cannot be losslessly aggregated into template core_count slots.",
@@ -1286,8 +2285,7 @@ def run_adapter(
 
     _write_new(output / station_name, model)
     _write_new(output / "review-report.json", report)
-    review_to_write = generated_review if supplied_review is None else supplied_review
-    _write_review_input(output / "review-input.json", review_to_write)
+    _write_review_input(output / "review-input.json", review)
     return {
         "incomplete": incomplete,
         "exit_code": 2 if incomplete else 0,
@@ -1296,6 +2294,7 @@ def run_adapter(
         "review_input": output / "review-input.json",
         "review_report": output / "review-report.json",
         "missing_fields": report["missing_fields"],
+        "missing_groups": report["missing_groups"],
         "warnings": warnings,
     }
 
@@ -1328,9 +2327,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Review input: {result['review_input']}")
     print(f"Review report: {result['review_report']}")
     if result["incomplete"]:
-        print("INCOMPLETE: fill and explicitly accept all required review-input fields.", file=sys.stderr)
-        for field in result["missing_fields"]:
-            print(f"- {field}", file=sys.stderr)
+        groups = result["missing_groups"]
+        print(
+            f"INCOMPLETE: {len(result['missing_fields'])} missing requirement(s) "
+            f"across {len(groups)} item(s).",
+            file=sys.stderr,
+        )
+        for item, fields in groups.items():
+            print(f"{item}:", file=sys.stderr)
+            for field in fields:
+                print(f"  - {field}", file=sys.stderr)
     return result["exit_code"]
 
 

@@ -76,6 +76,34 @@
         { "id": "bus_es", "at": "busbar", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "left" }
       ],
       "slots": {}
+    },
+    {
+      "id": "statcom",
+      "entity_type": "bay",
+      "bay_type": "statcom",
+      "connection_mode": "single_bus_connection",
+      "path": [
+        {
+          "kind": "placeholder",
+          "id": "details_tbd",
+          "label": "STATCOM DETAILS TBD"
+        }
+      ],
+      "slots": {}
+    },
+    {
+      "id": "station_service",
+      "entity_type": "bay",
+      "bay_type": "station_service",
+      "connection_mode": "single_bus_connection",
+      "path": [
+        {
+          "kind": "placeholder",
+          "id": "details_tbd",
+          "label": "STATION SERVICE DETAILS TBD"
+        }
+      ],
+      "slots": {}
     }
   ]
 }
