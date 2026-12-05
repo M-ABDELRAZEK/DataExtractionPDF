@@ -1,0 +1,47 @@
+{
+ "id": "legend-transformer-future",
+ "name": "Transformer (future)",
+ "category": "transformer",
+ "description": "Dashed variant of the legend symbol, used for future bays.",
+ "viewBox": "-13 -28 26 56",
+ "width": 26,
+ "height": 56,
+ "svg": "<g stroke-dasharray=\"3.7 2.7\"><line x1=\"0\" y1=\"18.212\" x2=\"0\" y2=\"24.879\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"-24.85\" x2=\"0\" y2=\"-18.183\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"0\" cy=\"8.212\" r=\"10\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"0\" cy=\"-8.183\" r=\"10\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/></g>",
+ "terminals": [
+  {
+   "id": "t1",
+   "x": 0.0,
+   "y": -24.867,
+   "orientation": "n"
+  },
+  {
+   "id": "t2",
+   "x": 0.0,
+   "y": 24.867,
+   "orientation": "s"
+  }
+ ],
+ "label": {
+  "x": 15,
+  "y": 0,
+  "anchor": "start"
+ },
+ "source": {
+  "kind": "inline"
+ },
+ "params": [
+  {
+   "name": "S",
+   "label": "Capacity",
+   "type": "number",
+   "unit": "MVA",
+   "showOnCanvas": true
+  },
+  {
+   "name": "ratio",
+   "label": "Ratio",
+   "type": "string",
+   "showOnCanvas": true
+  }
+ ]
+}

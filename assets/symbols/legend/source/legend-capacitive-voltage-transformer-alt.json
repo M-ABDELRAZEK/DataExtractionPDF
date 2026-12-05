@@ -1,0 +1,26 @@
+{
+  "id": "legend-capacitive-voltage-transformer-alt",
+  "name": "Capacitive voltage transformer (alternative drawing) (-T5)",
+  "category": "instrument-transformer",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-4 -33 77 47",
+  "width": 77,
+  "height": 47,
+  "svg": "<line x1=\"49.877\" y1=\"5.598\" x2=\"49.877\" y2=\"-5.155\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"67.082\" y1=\"5.598\" x2=\"67.082\" y2=\"-7.736\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"69.662\" y1=\"2.587\" x2=\"69.662\" y2=\"-2.574\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"49.877\" y1=\"0.006\" x2=\"64.501\" y2=\"0.006\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"44.716\" y1=\"5.598\" x2=\"44.716\" y2=\"-5.155\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"15.469\" y1=\"5.598\" x2=\"15.469\" y2=\"-5.155\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"9.877\" y1=\"5.598\" x2=\"9.877\" y2=\"-5.155\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"15.469\" y1=\"0.006\" x2=\"44.716\" y2=\"0.006\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"31.383\" y1=\"0.006\" x2=\"31.383\" y2=\"-13.327\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.015\" y1=\"0.006\" x2=\"9.877\" y2=\"0.006\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"64.501\" y1=\"10.329\" x2=\"64.501\" y2=\"-12.037\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"31.383\" cy=\"-18.327\" r=\"5\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"31.383\" cy=\"0.006\" r=\"2.667\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M34.049,0.006 A2.667,2.667 0 0 0 28.716,0.006 A2.667,2.667 0 0 0 34.049,0.006 Z\" fill=\"black\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"31.383\" cy=\"-25.982\" r=\"3.333\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"26.476\" cy=\"-23.533\" r=\"3.333\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"36.289\" cy=\"-23.533\" r=\"3.333\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t_left",
+      "x": 0.0,
+      "y": -0.0,
+      "orientation": "w"
+    }
+  ],
+  "label": {
+    "x": 75,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

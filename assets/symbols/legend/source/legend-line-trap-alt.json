@@ -1,0 +1,32 @@
+{
+  "id": "legend-line-trap-alt",
+  "name": "Line trap (alternative drawing) (-L1)",
+  "category": "passive",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-21 -25 37 50",
+  "width": 37,
+  "height": 50,
+  "svg": "<line x1=\"12.833\" y1=\"11.675\" x2=\"11.667\" y2=\"11.675\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"11.667\" y1=\"18.342\" x2=\"11.667\" y2=\"11.675\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"11.667\" y1=\"-18.325\" x2=\"11.667\" y2=\"-11.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"12.833\" y1=\"-11.658\" x2=\"11.667\" y2=\"-11.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M12.833,-5.825 A2.917,2.917 0 0 0 12.833,-11.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M12.833,0.008 A2.917,2.917 0 0 0 12.833,-5.825\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M12.833,5.842 A2.917,2.917 0 0 0 12.833,0.008\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M12.833,11.675 A2.917,2.917 0 0 0 12.833,5.842\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-11.667,-18.325 L-11.667,-2.572\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-11.667,2.589 L-11.667,18.342\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-6.29,-2.572 L-17.043,-2.572\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-6.29,2.589 L-17.043,2.589\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-11.667,-18.325 L11.667,-18.325\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-11.667,18.342 L11.667,18.342\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M0,-18.325 L0,-21.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M0,21.675 L0,18.342\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -21.667,
+      "orientation": "n"
+    },
+    {
+      "id": "t2",
+      "x": 0.0,
+      "y": 21.667,
+      "orientation": "s"
+    }
+  ],
+  "label": {
+    "x": 18,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

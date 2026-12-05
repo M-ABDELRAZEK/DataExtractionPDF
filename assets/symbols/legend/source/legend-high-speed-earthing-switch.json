@@ -1,0 +1,26 @@
+{
+  "id": "legend-high-speed-earthing-switch",
+  "name": "High-speed earthing switch (-Q8)",
+  "category": "switching",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-4 -27 53 35",
+  "width": 53,
+  "height": 35,
+  "svg": "<line x1=\"41.4\" y1=\"0.01\" x2=\"35.24\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"45.507\" y1=\"1.037\" x2=\"45.507\" y2=\"-1.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"43.454\" y1=\"2.063\" x2=\"43.454\" y2=\"-2.043\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"41.4\" y1=\"4.117\" x2=\"41.4\" y2=\"-4.097\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"11.695\" y1=\"-2.659\" x2=\"11.695\" y2=\"-14.979\" fill=\"none\" stroke=\"black\" stroke-width=\"1\" stroke-dasharray=\"3.667 2.667\"/><line x1=\"8.204\" y1=\"0.01\" x2=\"9.693\" y2=\"1.447\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"8.204\" y1=\"0.01\" x2=\"6.767\" y2=\"1.447\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"6.972\" y1=\"-5.329\" x2=\"16.418\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"35.24\" y1=\"0.01\" x2=\"16.418\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.009\" y1=\"0.01\" x2=\"8.204\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"7.588\" y1=\"-14.979\" x2=\"15.802\" y2=\"-14.979\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"15.802\" y1=\"-14.979\" x2=\"15.802\" y2=\"-23.193\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"15.802\" y1=\"-23.193\" x2=\"7.588\" y2=\"-23.193\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"7.588\" y1=\"-23.193\" x2=\"7.588\" y2=\"-14.979\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -0.0,
+      "orientation": "w"
+    }
+  ],
+  "label": {
+    "x": 51,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

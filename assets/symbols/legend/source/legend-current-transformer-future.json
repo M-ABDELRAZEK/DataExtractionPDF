@@ -1,0 +1,32 @@
+{
+ "id": "legend-current-transformer-future",
+ "name": "Current transformer (-T1) (future)",
+ "category": "instrument-transformer",
+ "description": "Dashed variant of the legend symbol, used for future bays.",
+ "viewBox": "-10 -24 27 47",
+ "width": 27,
+ "height": 47,
+ "svg": "<g stroke-dasharray=\"3.7 2.7\"><circle cx=\"-0.014\" cy=\"-0.001\" r=\"6.667\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"13.319\" y1=\"-0.001\" x2=\"6.652\" y2=\"-0.001\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.014\" y1=\"-6.668\" x2=\"-0.014\" y2=\"6.665\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.014\" y1=\"-6.668\" x2=\"-0.014\" y2=\"-20.001\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.014\" y1=\"19.999\" x2=\"-0.014\" y2=\"6.665\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/></g>",
+ "terminals": [
+  {
+   "id": "t1",
+   "x": 0.0,
+   "y": -20.0,
+   "orientation": "n"
+  },
+  {
+   "id": "t2",
+   "x": 0.0,
+   "y": 20.0,
+   "orientation": "s"
+  }
+ ],
+ "label": {
+  "x": 19,
+  "y": 0,
+  "anchor": "start"
+ },
+ "source": {
+  "kind": "inline"
+ }
+}

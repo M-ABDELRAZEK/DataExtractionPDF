@@ -1,0 +1,26 @@
+{
+  "id": "legend-voltage-transformer",
+  "name": "Voltage transformer (-T5)",
+  "category": "instrument-transformer",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-3 -7 61 23",
+  "width": 61,
+  "height": 23,
+  "svg": "<line x1=\"16.012\" y1=\"0.01\" x2=\"0.012\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"36.012\" y1=\"0.01\" x2=\"28.012\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"16.012\" y1=\"-1.323\" x2=\"16.012\" y2=\"1.344\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"28.012\" y1=\"-1.323\" x2=\"28.012\" y2=\"1.344\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"25.345\" y1=\"0.01\" x2=\"18.678\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"22.012\" y1=\"0.01\" x2=\"22.012\" y2=\"12.552\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"25.345\" y1=\"12.552\" x2=\"18.678\" y2=\"12.552\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"40.012\" cy=\"0.01\" r=\"4\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"45.563\" cy=\"0.01\" r=\"4\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"49.563\" y1=\"0.01\" x2=\"54.119\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -0.0,
+      "orientation": "w"
+    }
+  ],
+  "label": {
+    "x": 60,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

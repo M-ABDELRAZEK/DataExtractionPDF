@@ -1,0 +1,32 @@
+{
+  "id": "legend-capacitor-bank",
+  "name": "Capacitor bank",
+  "category": "compensation",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-10 -13 20 26",
+  "width": 20,
+  "height": 26,
+  "svg": "<line x1=\"-0.002\" y1=\"-3.131\" x2=\"-0.002\" y2=\"-9.905\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"6.664\" y1=\"-3.131\" x2=\"-6.669\" y2=\"-3.131\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"6.664\" y1=\"3.119\" x2=\"-6.669\" y2=\"3.119\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.002\" y1=\"3.119\" x2=\"-0.002\" y2=\"9.892\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -9.9,
+      "orientation": "n"
+    },
+    {
+      "id": "t2",
+      "x": 0.0,
+      "y": 9.9,
+      "orientation": "s"
+    }
+  ],
+  "label": {
+    "x": 12,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

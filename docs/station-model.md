@@ -89,3 +89,11 @@ python -m cad.station_model examples/station-double-bus.json
 
 The command prints `VALID` and unresolved `TBD` fields on success. Invalid JSON
 or topology prints the field-path errors without a traceback and exits nonzero.
+
+## Phase 4 layout/routing notes
+
+The future layout and routing stage must allow bays to connect to sections that
+are not aligned across busbars. It must also reject two section links assigned
+to the same gap between sections. The current Phase 1 validator does not yet
+reject duplicate links across one gap; that validation change is reserved for
+Phase 4 and is not applied here.

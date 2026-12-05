@@ -1,0 +1,26 @@
+{
+  "id": "legend-high-speed-earthing-switch-alt",
+  "name": "High-speed earthing switch (alternative drawing) (-Q8)",
+  "category": "switching",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-4 -26 53 34",
+  "width": 53,
+  "height": 34,
+  "svg": "<line x1=\"11.689\" y1=\"-2.659\" x2=\"11.689\" y2=\"-14.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M7.689,-22.978 L15.688,-22.978 L15.688,-14.979 L7.689,-14.979 Z\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M6.798,1.41 L8.198,0.01 L9.648,1.41\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"33.18\" y1=\"0.01\" x2=\"28.047\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"35.234\" y1=\"1.037\" x2=\"35.234\" y2=\"-1.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"25.994\" y1=\"1.037\" x2=\"25.994\" y2=\"-1.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"41.394\" y1=\"0.01\" x2=\"35.234\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"45.5\" y1=\"1.037\" x2=\"45.5\" y2=\"-1.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"43.447\" y1=\"2.063\" x2=\"43.447\" y2=\"-2.043\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"41.394\" y1=\"4.117\" x2=\"41.394\" y2=\"-4.097\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"6.966\" y1=\"-5.329\" x2=\"16.411\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"25.994\" y1=\"0.01\" x2=\"16.411\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.015\" y1=\"0.01\" x2=\"8.198\" y2=\"0.01\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -0.0,
+      "orientation": "w"
+    }
+  ],
+  "label": {
+    "x": 51,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

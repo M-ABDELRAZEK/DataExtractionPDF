@@ -1,0 +1,26 @@
+{
+  "id": "legend-earthing-switch",
+  "name": "Earthing switch (-Q5)",
+  "category": "switching",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-4 -10 54 51",
+  "width": 54,
+  "height": 51,
+  "svg": "<line x1=\"-0.007\" y1=\"-0.002\" x2=\"13.327\" y2=\"-0.002\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"39.993\" y1=\"-0.002\" x2=\"26.66\" y2=\"-0.002\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"11.327\" y1=\"8.665\" x2=\"26.66\" y2=\"-0.002\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"18.993\" y1=\"4.331\" x2=\"18.993\" y2=\"24.331\" fill=\"none\" stroke=\"black\" stroke-width=\"1\" stroke-dasharray=\"3.667 2.667\"/><line x1=\"39.993\" y1=\"6.664\" x2=\"39.993\" y2=\"-6.669\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"43.327\" y1=\"3.331\" x2=\"43.327\" y2=\"-3.336\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"46.66\" y1=\"1.664\" x2=\"46.66\" y2=\"-1.669\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><circle cx=\"18.993\" cy=\"30.998\" r=\"6.667\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><text x=\"18.993\" y=\"33.981\" font-family=\"Liberation Sans, Arial, sans-serif\" font-size=\"8.333\" text-anchor=\"middle\" fill=\"black\">M</text>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -0.0,
+      "orientation": "w"
+    }
+  ],
+  "label": {
+    "x": 52,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

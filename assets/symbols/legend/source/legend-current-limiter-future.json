@@ -1,0 +1,32 @@
+{
+ "id": "legend-current-limiter-future",
+ "name": "Current limiter (future)",
+ "category": "passive",
+ "description": "Dashed variant of the legend symbol, used for future bays.",
+ "viewBox": "-7 -21 10 42",
+ "width": 10,
+ "height": 42,
+ "svg": "<g stroke-dasharray=\"3.7 2.7\"><path d=\"M-3.131,-2.952 A4,4 0 1 0 -3.131,-7.952\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-3.131,-7.952 A4,4 0 1 0 -0.009,-14.452\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-3.131,2.048 A4,4 0 1 0 -3.131,-2.952\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-3.131,7.048 A4,4 0 1 0 -3.131,2.048\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-0.009,13.548 A4,4 0 1 0 -3.131,7.048\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.009\" y1=\"13.548\" x2=\"-0.009\" y2=\"17.159\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.009\" y1=\"-14.452\" x2=\"-0.009\" y2=\"-17.161\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/></g>",
+ "terminals": [
+  {
+   "id": "t1",
+   "x": 0.0,
+   "y": -17.15,
+   "orientation": "n"
+  },
+  {
+   "id": "t2",
+   "x": 0.0,
+   "y": 17.15,
+   "orientation": "s"
+  }
+ ],
+ "label": {
+  "x": 5,
+  "y": 0,
+  "anchor": "start"
+ },
+ "source": {
+  "kind": "inline"
+ }
+}

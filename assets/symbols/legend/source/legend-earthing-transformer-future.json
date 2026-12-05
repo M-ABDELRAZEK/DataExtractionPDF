@@ -1,0 +1,32 @@
+{
+ "id": "legend-earthing-transformer-future",
+ "name": "Earthing transformer (future)",
+ "category": "transformer",
+ "description": "Dashed variant of the legend symbol, used for future bays.",
+ "viewBox": "-14 -23 28 46",
+ "width": 28,
+ "height": 46,
+ "svg": "<g stroke-dasharray=\"3.7 2.7\"><circle cx=\"0\" cy=\"0\" r=\"10.583\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"0\" x2=\"2.887\" y2=\"1.667\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"0\" x2=\"-2.887\" y2=\"1.667\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"-3.333\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"2.887\" y1=\"1.667\" x2=\"2.887\" y2=\"5\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"-3.333\" x2=\"2.887\" y2=\"-5\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-2.887\" y1=\"1.667\" x2=\"-5.774\" y2=\"0\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"19.472\" x2=\"0\" y2=\"10.583\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"-19.472\" x2=\"0\" y2=\"-10.583\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/></g>",
+ "terminals": [
+  {
+   "id": "t1",
+   "x": 0.0,
+   "y": -19.483,
+   "orientation": "n"
+  },
+  {
+   "id": "t2",
+   "x": 0.0,
+   "y": 19.483,
+   "orientation": "s"
+  }
+ ],
+ "label": {
+  "x": 16,
+  "y": 0,
+  "anchor": "start"
+ },
+ "source": {
+  "kind": "inline"
+ }
+}

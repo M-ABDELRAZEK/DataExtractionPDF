@@ -196,6 +196,21 @@ synthetic DRAFT examples are documented in
 with `cad.station_model.load_station_model`; this does not invoke PDF extraction
 or an API. The standalone DXF drawing command will be added in a later phase.
 
+### Symbol library (Phase 2)
+
+Compile the editable legend source in `assets/symbols/legend/source/` into a
+DXF block library and a visual catalogue:
+
+```powershell
+python -m cad.symbol_library
+```
+
+The generated library is `assets/symbols/legend/symbol-library.dxf`; versioned
+catalogues are written under `output/symbol-library/`. The command may replace
+the generated library, but never overwrites a catalogue or user drawing. See
+[docs/symbol-library.md](docs/symbol-library.md) to add or edit a named symbol
+set, generate its catalogue, or inspect its connection-point metadata.
+
 ### Code Structure
 ```
 core/
@@ -213,6 +228,7 @@ gui/
 cad/
   autocad_backend.py         # COM automation with retry logic
   station_model.py           # Hand-authored station model validation
+  symbol_library.py          # SVG/JSON symbols to editable DXF blocks
   bay_layout.py              # Left/Right balanced bay scheduling
   geometry.py                # Vertex-aligned block placement
   gis_planner.py             # BOM + quantities from extraction JSON

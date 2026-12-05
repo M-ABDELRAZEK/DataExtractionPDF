@@ -1,0 +1,32 @@
+{
+  "id": "legend-neutral-earthing-resistor",
+  "name": "Neutral earthing resistor",
+  "category": "passive",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-4 -9 54 18",
+  "width": 54,
+  "height": 18,
+  "svg": "<path d=\"M39.996,-0.009 L35.829,5.825 L31.663,-5.842 L27.496,5.825 L23.329,-5.842 L19.163,5.825 L14.996,-5.842 L10.829,5.825 L6.663,-0.009\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"39.996\" y1=\"-0.009\" x2=\"46.663\" y2=\"-0.009\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"6.663\" y1=\"-0.009\" x2=\"-0.004\" y2=\"-0.009\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -0.0,
+      "orientation": "w"
+    },
+    {
+      "id": "t2",
+      "x": 46.667,
+      "y": -0.0,
+      "orientation": "e"
+    }
+  ],
+  "label": {
+    "x": 52,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

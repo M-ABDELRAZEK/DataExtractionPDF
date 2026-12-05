@@ -1,0 +1,63 @@
+{
+  "id": "legend-circuit-breaker",
+  "name": "Circuit breaker (-Q0)",
+  "category": "switching",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-41 -24 47 47",
+  "width": 47,
+  "height": 47,
+  "svg": "<path d=\"M-37.653,5.654 L-24.32,5.654 L-24.32,-7.679 L-37.653,-7.679 Z\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-8.653,-8.679 L0.014,6.655 L0.014,19.988\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-4.32,-1.012 L-24.32,-1.012\" fill=\"none\" stroke=\"black\" stroke-width=\"1\" stroke-dasharray=\"3.667 2.667\"/><path d=\"M0.014,-20.012 L-0.028,-6.637\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M-2.403,-9.012 L2.347,-4.262\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M2.347,-9.012 L-2.403,-4.262\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -20.0,
+      "orientation": "n"
+    },
+    {
+      "id": "t2",
+      "x": 0.0,
+      "y": 20.0,
+      "orientation": "s"
+    }
+  ],
+  "label": {
+    "x": 8,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  },
+  "params": [
+    {
+      "name": "In",
+      "label": "Rated current",
+      "type": "number",
+      "unit": "A",
+      "showOnCanvas": true
+    },
+    {
+      "name": "poles",
+      "label": "Poles",
+      "type": "number",
+      "unit": "P",
+      "showOnCanvas": true
+    },
+    {
+      "name": "Icu",
+      "label": "Breaking capacity",
+      "type": "number",
+      "unit": "kA",
+      "showOnCanvas": true
+    }
+  ],
+  "state": [
+    {
+      "name": "open",
+      "type": "boolean",
+      "default": false,
+      "label": "Open"
+    }
+  ]
+}

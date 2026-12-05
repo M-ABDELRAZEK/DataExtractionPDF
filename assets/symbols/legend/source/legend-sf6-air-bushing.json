@@ -1,0 +1,32 @@
+{
+  "id": "legend-sf6-air-bushing",
+  "name": "SF6/Air bushing (-Z1)",
+  "category": "switching",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-17 -17 34 34",
+  "width": 34,
+  "height": 34,
+  "svg": "<line x1=\"-3.344\" y1=\"-0.009\" x2=\"-13.344\" y2=\"-0.009\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"13.323\" y1=\"-0.009\" x2=\"3.323\" y2=\"-0.009\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-0.01\" y1=\"13.324\" x2=\"-0.01\" y2=\"-13.342\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-3.344\" y1=\"-6.676\" x2=\"-3.344\" y2=\"6.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"3.323\" y1=\"-6.676\" x2=\"3.323\" y2=\"6.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-13.344\" y1=\"-6.676\" x2=\"-13.344\" y2=\"-0.009\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"13.323\" y1=\"-6.676\" x2=\"13.323\" y2=\"-0.009\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -13.333,
+      "orientation": "n"
+    },
+    {
+      "id": "t2",
+      "x": 0.0,
+      "y": 13.333,
+      "orientation": "s"
+    }
+  ],
+  "label": {
+    "x": 19,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "id": "legend-disconnector",
+  "name": "Disconnector (-Q1)",
+  "category": "switching",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-34 -24 41 47",
+  "width": 41,
+  "height": 47,
+  "svg": "<line x1=\"-3.329\" y1=\"-6.675\" x2=\"3.338\" y2=\"-6.675\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-8.662\" y1=\"-8.676\" x2=\"0.005\" y2=\"6.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0.005\" y1=\"19.991\" x2=\"0.005\" y2=\"6.658\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0.005\" y1=\"-20.009\" x2=\"0.005\" y2=\"-6.675\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"-4.329\" y1=\"-1.009\" x2=\"-17.662\" y2=\"-1.009\" fill=\"none\" stroke=\"black\" stroke-width=\"1\" stroke-dasharray=\"3.667 2.667\"/><circle cx=\"-24.329\" cy=\"-1.009\" r=\"6.667\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><text x=\"-24.329\" y=\"1.974\" font-family=\"Liberation Sans, Arial, sans-serif\" font-size=\"8.333\" text-anchor=\"middle\" fill=\"black\">M</text>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -20.0,
+      "orientation": "n"
+    },
+    {
+      "id": "t2",
+      "x": 0.0,
+      "y": 20.0,
+      "orientation": "s"
+    }
+  ],
+  "label": {
+    "x": 9,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  },
+  "params": [
+    {
+      "name": "In",
+      "label": "Rated current",
+      "type": "number",
+      "unit": "A",
+      "showOnCanvas": true
+    }
+  ],
+  "state": [
+    {
+      "name": "open",
+      "type": "boolean",
+      "default": false,
+      "label": "Open"
+    }
+  ]
+}

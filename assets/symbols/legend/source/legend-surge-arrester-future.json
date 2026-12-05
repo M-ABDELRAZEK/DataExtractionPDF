@@ -1,0 +1,26 @@
+{
+ "id": "legend-surge-arrester-future",
+ "name": "Surge arrester (-F1) (future)",
+ "category": "protection",
+ "description": "Dashed variant of the legend symbol, used for future bays.",
+ "viewBox": "-3 -10 53 20",
+ "width": 53,
+ "height": 20,
+ "svg": "<g stroke-dasharray=\"3.7 2.7\"><line x1=\"10\" y1=\"3.35\" x2=\"30\" y2=\"3.35\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"30\" y1=\"3.35\" x2=\"30\" y2=\"-3.317\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"30\" y1=\"-3.317\" x2=\"10\" y2=\"-3.317\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"10\" y1=\"-3.317\" x2=\"10\" y2=\"3.35\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"30\" y1=\"0.017\" x2=\"40\" y2=\"0.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"0.017\" x2=\"13.333\" y2=\"0.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"46.667\" y1=\"1.683\" x2=\"46.667\" y2=\"-1.65\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"43.333\" y1=\"-3.317\" x2=\"43.333\" y2=\"3.35\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"40\" y1=\"6.683\" x2=\"40\" y2=\"-6.65\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M20,0.017 L13.333,0.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M20,0.017 L13.333,-1.650 L13.333,1.684 Z\" fill=\"black\" stroke=\"black\" stroke-width=\"1\"/></g>",
+ "terminals": [
+  {
+   "id": "t1",
+   "x": 0.0,
+   "y": -0.0,
+   "orientation": "w"
+  }
+ ],
+ "label": {
+  "x": 52,
+  "y": 0,
+  "anchor": "start"
+ },
+ "source": {
+  "kind": "inline"
+ }
+}

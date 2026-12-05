@@ -1,0 +1,32 @@
+{
+  "id": "legend-sf6-cable-compartment",
+  "name": "SF6/Cable Compartment",
+  "category": "switching",
+  "description": "From SLD_Legend_PTF.dwg (block SF6_Cable), geometry unchanged (uniform scale only).",
+  "viewBox": "-12 -18 24 36",
+  "width": 24,
+  "height": 36,
+  "svg": "<path d=\"M0,-14.91 L-8.609,0 L8.611,0 Z\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M0,14.91 L8.611,0 L-8.609,0 Z\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M0,14.91 L8.611,0 L-8.609,0 Z\" fill=\"black\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -14.91,
+      "orientation": "n"
+    },
+    {
+      "id": "t2",
+      "x": 0.0,
+      "y": 14.91,
+      "orientation": "s"
+    }
+  ],
+  "label": {
+    "x": 14,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

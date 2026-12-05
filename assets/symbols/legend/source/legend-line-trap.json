@@ -1,0 +1,32 @@
+{
+  "id": "legend-line-trap",
+  "name": "Line trap (-L1)",
+  "category": "passive",
+  "description": "From SLD_Legend_PTF.dwg, geometry unchanged (uniform scale only).",
+  "viewBox": "-3 -23 8 47",
+  "width": 8,
+  "height": 47,
+  "svg": "<line x1=\"1.667\" y1=\"16.683\" x2=\"0\" y2=\"16.683\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"20.017\" x2=\"0\" y2=\"16.683\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"-19.983\" x2=\"0\" y2=\"-16.65\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"1.667\" y1=\"-16.65\" x2=\"0\" y2=\"-16.65\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M1.667,-8.317 A4.167,4.167 0 0 0 1.667,-16.65\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M1.667,0.017 A4.167,4.167 0 0 0 1.667,-8.317\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M1.667,8.35 A4.167,4.167 0 0 0 1.667,0.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><path d=\"M1.667,16.683 A4.167,4.167 0 0 0 1.667,8.35\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/>",
+  "terminals": [
+    {
+      "id": "t1",
+      "x": 0.0,
+      "y": -20.0,
+      "orientation": "n"
+    },
+    {
+      "id": "t2",
+      "x": 0.0,
+      "y": 20.0,
+      "orientation": "s"
+    }
+  ],
+  "label": {
+    "x": 7,
+    "y": 0,
+    "anchor": "start"
+  },
+  "source": {
+    "kind": "inline"
+  }
+}

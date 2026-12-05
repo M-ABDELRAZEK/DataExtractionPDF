@@ -1,0 +1,38 @@
+{
+ "id": "legend-capacitive-voltage-transformer-future",
+ "name": "Capacitive voltage transformer (-T5) (future)",
+ "category": "instrument-transformer",
+ "description": "Dashed variant of the legend symbol, used for future bays.",
+ "viewBox": "-3 -23 36 47",
+ "width": 36,
+ "height": 47,
+ "svg": "<g stroke-dasharray=\"3.7 2.7\"><line x1=\"9.933\" y1=\"-9.983\" x2=\"29.933\" y2=\"-9.983\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"29.933\" y1=\"-9.983\" x2=\"29.933\" y2=\"10.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"29.933\" y1=\"10.017\" x2=\"9.933\" y2=\"10.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"9.933\" y1=\"10.017\" x2=\"9.933\" y2=\"-9.983\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"0\" y1=\"0.017\" x2=\"16.6\" y2=\"0.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"16.6\" y1=\"-6.65\" x2=\"16.6\" y2=\"6.683\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"19.933\" y1=\"6.683\" x2=\"19.933\" y2=\"-19.983\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/><line x1=\"23.267\" y1=\"-6.65\" x2=\"23.267\" y2=\"20.017\" fill=\"none\" stroke=\"black\" stroke-width=\"1\"/></g>",
+ "terminals": [
+  {
+   "id": "t_left",
+   "x": 0.0,
+   "y": -0.0,
+   "orientation": "w"
+  },
+  {
+   "id": "t_top",
+   "x": 19.933,
+   "y": -20.0,
+   "orientation": "n"
+  },
+  {
+   "id": "t_bottom",
+   "x": 23.267,
+   "y": 20.0,
+   "orientation": "s"
+  }
+ ],
+ "label": {
+  "x": 35,
+  "y": 0,
+  "anchor": "start"
+ },
+ "source": {
+  "kind": "inline"
+ }
+}
