@@ -9,7 +9,8 @@ import sys
 from typing import Any
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+SUPPORTED_SCHEMA_VERSIONS = frozenset({1, SCHEMA_VERSION})
 BAY_TYPES = frozenset(
     {
         "line",
@@ -24,6 +25,7 @@ BAY_TYPES = frozenset(
 )
 SECTION_LINK_TYPES = frozenset({"breaker", "disconnector"})
 STATUSES = frozenset({"in_service", "spare", "future"})
+ARRANGEMENTS = frozenset({"single_busbar", "double_busbar", "multiple_busbar"})
 
 
 class StationModelError(ValueError):
@@ -107,6 +109,58 @@ def _validate_ratings(obj: dict[str, Any], path: str, errors: list[str]) -> None
             errors.append(f"{rating_path}: boolean is not a valid rating")
 
 
+def _validate_profile_value(value: Any, path: str, errors: list[str]) -> None:
+    record = _object(value, path, errors)
+    if record is None:
+        return
+    _unknown_keys(record, {"value", "source", "status"}, path, errors)
+    if "value" not in record:
+        errors.append(f"{path}.value: required field is missing")
+    elif record["value"] is not None and not isinstance(
+        record["value"], (str, int, float, bool)
+    ):
+        errors.append(f"{path}.value: expected a scalar value or null (TBD)")
+    elif isinstance(record["value"], float) and not math.isfinite(record["value"]):
+        errors.append(f"{path}.value: expected a finite number")
+    status = record.get("status")
+    if not isinstance(status, str) or status not in {"confirmed", "unconfirmed"}:
+        errors.append(f"{path}.status: expected 'confirmed' or 'unconfirmed'")
+    if record.get("value") is None or (
+        isinstance(record.get("value"), str)
+        and record["value"].strip().casefold() == "tbd"
+    ):
+        if status == "confirmed":
+            errors.append(f"{path}.status: a TBD value cannot be confirmed")
+
+    source = _object(record.get("source"), f"{path}.source", errors)
+    if source is None:
+        return
+    kind = source.get("kind")
+    if kind == "manual":
+        _unknown_keys(source, {"kind"}, f"{path}.source", errors)
+    elif kind == "pts":
+        _unknown_keys(source, {"kind", "page", "quoted_text"}, f"{path}.source", errors)
+        page = source.get("page")
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+            errors.append(f"{path}.source.page: expected a positive page number")
+        quote = source.get("quoted_text")
+        if not isinstance(quote, str) or not quote.strip():
+            errors.append(f"{path}.source.quoted_text: expected quoted source text")
+    else:
+        errors.append(f"{path}.source.kind: expected 'manual' or 'pts'")
+
+
+def _validate_overrides(value: Any, path: str, errors: list[str]) -> None:
+    overrides = _object(value, path, errors)
+    if overrides is None:
+        return
+    for slot, record in overrides.items():
+        if not isinstance(slot, str) or not slot.strip():
+            errors.append(f"{path}: override keys must be non-empty slot names")
+            continue
+        _validate_profile_value(record, f"{path}.{slot}", errors)
+
+
 def _validate_endpoint(
     value: Any,
     path: str,
@@ -137,14 +191,28 @@ def validate_station_model(data: Any) -> None:
     root = _object(data, "$", errors)
     if root is None:
         raise StationModelError(errors)
-    _unknown_keys(root, {"schema_version", "name", "voltage_levels", "transformers"}, "$", errors)
+    _unknown_keys(
+        root,
+        {"schema_version", "name", "template_set", "project_profile", "voltage_levels", "transformers"},
+        "$",
+        errors,
+    )
     if (
         isinstance(root.get("schema_version"), bool)
         or not isinstance(root.get("schema_version"), int)
-        or root.get("schema_version") != SCHEMA_VERSION
+        or root.get("schema_version") not in SUPPORTED_SCHEMA_VERSIONS
     ):
-        errors.append(f"$.schema_version: expected {SCHEMA_VERSION}")
+        errors.append(
+            "$.schema_version: expected one of "
+            + ", ".join(str(version) for version in sorted(SUPPORTED_SCHEMA_VERSIONS))
+        )
     _optional_name(root, "$", errors)
+    for key in ("template_set", "project_profile"):
+        value = root.get(key)
+        if value is not None and (
+            not isinstance(value, str) or not value.strip() or value != value.strip()
+        ):
+            errors.append(f"$.{key}: expected a non-empty string or null")
 
     levels_value = _array(root.get("voltage_levels"), "$.voltage_levels", errors)
     levels: dict[str, dict[str, Any]] = {}
@@ -160,11 +228,29 @@ def validate_station_model(data: Any) -> None:
             if level is None:
                 continue
             _unknown_keys(
-                level, {"id", "name", "kv", "busbars", "section_links", "bays"}, path, errors
+                level,
+                {"id", "name", "kv", "arrangement", "template_set", "busbars", "section_links", "bays"},
+                path,
+                errors,
             )
             level_id = _required_string(level, "id", path, errors)
             _unique_id(level_id, f"{path}.id", seen_level_ids, errors)
             _optional_name(level, path, errors)
+            arrangement = level.get("arrangement")
+            if arrangement is not None and (
+                not isinstance(arrangement, str) or arrangement not in ARRANGEMENTS
+            ):
+                errors.append(
+                    f"{path}.arrangement: unsupported arrangement {arrangement!r}; "
+                    f"expected one of {', '.join(sorted(ARRANGEMENTS))}"
+                )
+            level_template_set = level.get("template_set")
+            if level_template_set is not None and (
+                not isinstance(level_template_set, str)
+                or not level_template_set.strip()
+                or level_template_set != level_template_set.strip()
+            ):
+                errors.append(f"{path}.template_set: expected a non-empty string or null")
             kv = level.get("kv")
             if not _finite_number(kv) or kv <= 0:
                 errors.append(f"{path}.kv: expected a finite voltage greater than zero")
@@ -210,6 +296,23 @@ def validate_station_model(data: Any) -> None:
                                 section_ids.append(section_id)
                     busbars[busbar_id] = section_ids
 
+            if arrangement in ARRANGEMENTS and busbars_value is not None:
+                busbar_count = len(busbars_value)
+                expected_count = {
+                    "single_busbar": 1,
+                    "double_busbar": 2,
+                }.get(arrangement)
+                if expected_count is not None and busbar_count != expected_count:
+                    errors.append(
+                        f"{path}.arrangement: {arrangement} requires exactly "
+                        f"{expected_count} busbar(s), found {busbar_count}"
+                    )
+                elif arrangement == "multiple_busbar" and busbar_count < 3:
+                    errors.append(
+                        f"{path}.arrangement: multiple_busbar requires at least three "
+                        f"busbars, found {busbar_count}"
+                    )
+
             link_value = _array(
                 level.get("section_links", []), f"{path}.section_links", errors
             )
@@ -220,10 +323,24 @@ def validate_station_model(data: Any) -> None:
                     link = _object(raw_link, link_path, errors)
                     if link is None:
                         continue
-                    _unknown_keys(link, {"id", "name", "type", "from", "to"}, link_path, errors)
+                    _unknown_keys(
+                        link,
+                        {"id", "name", "type", "template_id", "from", "to"},
+                        link_path,
+                        errors,
+                    )
                     link_id = _required_string(link, "id", link_path, errors)
                     _unique_id(link_id, f"{link_path}.id", seen_links, errors)
                     _optional_name(link, link_path, errors)
+                    template_id = link.get("template_id")
+                    if template_id is not None and (
+                        not isinstance(template_id, str)
+                        or not template_id.strip()
+                        or template_id != template_id.strip()
+                    ):
+                        errors.append(
+                            f"{link_path}.template_id: expected a non-empty string or null"
+                        )
                     link_type = _required_string(link, "type", link_path, errors)
                     if link_type is not None and link_type not in SECTION_LINK_TYPES:
                         errors.append(
@@ -264,13 +381,36 @@ def validate_station_model(data: Any) -> None:
                         continue
                     _unknown_keys(
                         bay,
-                        {"id", "name", "type", "bus_connections", "ratings", "status", "medium"},
+                        {
+                            "id",
+                            "name",
+                            "type",
+                            "template_id",
+                            "overrides",
+                            "bus_connections",
+                            "ratings",
+                            "status",
+                            "medium",
+                        },
                         bay_path,
                         errors,
                     )
                     bay_id = _required_string(bay, "id", bay_path, errors)
                     _unique_id(bay_id, f"{bay_path}.id", seen_bay_ids, errors)
                     _optional_name(bay, bay_path, errors)
+                    template_id = bay.get("template_id")
+                    if template_id is not None and (
+                        not isinstance(template_id, str)
+                        or not template_id.strip()
+                        or template_id != template_id.strip()
+                    ):
+                        errors.append(
+                            f"{bay_path}.template_id: expected a non-empty string or null"
+                        )
+                    if "overrides" in bay:
+                        _validate_overrides(
+                            bay["overrides"], f"{bay_path}.overrides", errors
+                        )
                     bay_type = _required_string(bay, "type", bay_path, errors)
                     if bay_type is not None and bay_type not in BAY_TYPES:
                         errors.append(
@@ -475,12 +615,22 @@ def unresolved_fields(data: dict[str, Any]) -> list[str]:
                     pending.append(f"{path}.ratings.{key}: TBD")
 
     inspect_item(data, "$")
+    if not data.get("template_set"):
+        pending.append("$.template_set: TBD")
+    if not data.get("project_profile"):
+        pending.append("$.project_profile: TBD")
     for i, level in enumerate(data.get("voltage_levels", [])):
         level_path = f"$.voltage_levels[{i}]"
         inspect_item(level, level_path, has_ratings=True)
+        if not level.get("arrangement"):
+            pending.append(f"{level_path}.arrangement: TBD")
+        if not level.get("template_set") and not data.get("template_set"):
+            pending.append(f"{level_path}.template_set: inherited from station")
         for j, bay in enumerate(level.get("bays", [])):
             bay_path = f"{level_path}.bays[{j}]"
             inspect_item(bay, bay_path, has_ratings=True)
+            if not bay.get("template_id"):
+                pending.append(f"{bay_path}.template_id: TBD")
             if bay.get("type") == "line" and (
                 bay.get("medium") is None
                 or (
@@ -495,6 +645,8 @@ def unresolved_fields(data: dict[str, Any]) -> list[str]:
                 inspect_item(section, f"{level_path}.busbars[{j}].sections[{k}]")
         for j, link in enumerate(level.get("section_links", [])):
             inspect_item(link, f"{level_path}.section_links[{j}]")
+            if not link.get("template_id"):
+                pending.append(f"{level_path}.section_links[{j}].template_id: TBD")
     for i, transformer in enumerate(data.get("transformers", [])):
         path = f"$.transformers[{i}]"
         inspect_item(transformer, path, has_ratings=True)

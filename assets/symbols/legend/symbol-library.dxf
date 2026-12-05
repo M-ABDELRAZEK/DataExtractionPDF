@@ -553,7 +553,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-25E
+281
   9
 $SURFTAB1
  70
@@ -1327,9 +1327,9 @@ ISM
   0
 CLASS
   1
-ACDBPLACEHOLDER
+LAYOUT
   2
-AcDbPlaceHolder
+AcDbLayout
   3
 ObjectDBX Classes
  90
@@ -1343,9 +1343,9 @@ ObjectDBX Classes
   0
 CLASS
   1
-LAYOUT
+ACDBPLACEHOLDER
   2
-AcDbLayout
+AcDbPlaceHolder
   3
 ObjectDBX Classes
  90
@@ -1855,7 +1855,7 @@ SLD_CONNECTION
   0
 APPID
   5
-25B
+27E
 330
 3
 100
@@ -1869,7 +1869,7 @@ HATCHBACKGROUNDCOLOR
   0
 APPID
   5
-25C
+27F
 330
 3
 100
@@ -2045,7 +2045,7 @@ BLOCK_RECORD
 100
 AcDbSymbolTable
  70
-42
+45
   0
 BLOCK_RECORD
   5
@@ -2497,6 +2497,26 @@ AcDbSymbolTableRecord
 100
 AcDbBlockTableRecord
   2
+legend-fuse
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+142
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
 legend-high-speed-earthing-switch-alt
 340
 0
@@ -2509,7 +2529,7 @@ legend-high-speed-earthing-switch-alt
   0
 BLOCK_RECORD
   5
-14C
+157
 330
 9
 100
@@ -2529,7 +2549,7 @@ legend-high-speed-earthing-switch-future
   0
 BLOCK_RECORD
   5
-15E
+169
 330
 9
 100
@@ -2549,7 +2569,27 @@ legend-high-speed-earthing-switch
   0
 BLOCK_RECORD
   5
-170
+17B
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+legend-isolating-link
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+184
 330
 9
 100
@@ -2569,7 +2609,7 @@ legend-line-trap-alt
   0
 BLOCK_RECORD
   5
-185
+199
 330
 9
 100
@@ -2589,7 +2629,7 @@ legend-line-trap-future
   0
 BLOCK_RECORD
   5
-192
+1A6
 330
 9
 100
@@ -2609,7 +2649,7 @@ legend-line-trap
   0
 BLOCK_RECORD
   5
-19F
+1B3
 330
 9
 100
@@ -2629,7 +2669,7 @@ legend-neutral-earthing-resistor-future
   0
 BLOCK_RECORD
   5
-1AE
+1C2
 330
 9
 100
@@ -2649,7 +2689,7 @@ legend-neutral-earthing-resistor
   0
 BLOCK_RECORD
   5
-1BD
+1D1
 330
 9
 100
@@ -2669,7 +2709,7 @@ legend-ohl-feeder-future
   0
 BLOCK_RECORD
   5
-1C8
+1DC
 330
 9
 100
@@ -2689,7 +2729,7 @@ legend-ohl-feeder
   0
 BLOCK_RECORD
   5
-1D3
+1E7
 330
 9
 100
@@ -2709,7 +2749,7 @@ legend-sf6-air-bushing-future
   0
 BLOCK_RECORD
   5
-1DF
+1F3
 330
 9
 100
@@ -2729,7 +2769,7 @@ legend-sf6-air-bushing
   0
 BLOCK_RECORD
   5
-1EB
+1FF
 330
 9
 100
@@ -2749,7 +2789,7 @@ legend-sf6-cable-compartment-future
   0
 BLOCK_RECORD
   5
-1FA
+20E
 330
 9
 100
@@ -2769,7 +2809,7 @@ legend-sf6-cable-compartment
   0
 BLOCK_RECORD
   5
-209
+21D
 330
 9
 100
@@ -2789,7 +2829,7 @@ legend-surge-arrester-future
   0
 BLOCK_RECORD
   5
-21B
+22F
 330
 9
 100
@@ -2809,7 +2849,7 @@ legend-surge-arrester
   0
 BLOCK_RECORD
   5
-22D
+241
 330
 9
 100
@@ -2829,7 +2869,7 @@ legend-transformer-future
   0
 BLOCK_RECORD
   5
-236
+24A
 330
 9
 100
@@ -2849,7 +2889,7 @@ legend-transformer
   0
 BLOCK_RECORD
   5
-23F
+253
 330
 9
 100
@@ -2869,7 +2909,7 @@ legend-voltage-transformer-future
   0
 BLOCK_RECORD
   5
-24D
+261
 330
 9
 100
@@ -2878,6 +2918,26 @@ AcDbSymbolTableRecord
 AcDbBlockTableRecord
   2
 legend-voltage-transformer
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+26F
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+legend-withdrawable-circuit-breaker
 340
 0
  70
@@ -9785,6 +9845,280 @@ AcDbEntity
 100
 AcDbBlockBegin
   2
+legend-fuse
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-fuse
+  1
+
+  0
+LINE
+  5
+13A
+330
+137
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+ 11
+0.0
+ 21
+5.0
+ 31
+0.0
+  0
+LINE
+  5
+13B
+330
+137
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+5.0
+ 30
+0.0
+ 11
+5.0
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+13C
+330
+137
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+5.0
+ 20
+-0.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-5.0
+ 31
+0.0
+  0
+LINE
+  5
+13D
+330
+137
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-5.0
+ 30
+0.0
+ 11
+-5.0
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+13E
+330
+137
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-5.0
+ 20
+-0.0
+ 30
+0.0
+ 11
+0.0
+ 21
+5.0
+ 31
+0.0
+  0
+LINE
+  5
+13F
+330
+137
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-5.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-20.0
+ 31
+0.0
+  0
+POINT
+  5
+140
+330
+137
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+141
+330
+137
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+139
+330
+137
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+143
+330
+142
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
 legend-high-speed-earthing-switch-alt
  70
 0
@@ -9801,9 +10135,9 @@ legend-high-speed-earthing-switch-alt
   0
 LINE
   5
-13A
+145
 330
-137
+142
 100
 AcDbEntity
   8
@@ -9831,9 +10165,9 @@ AcDbLine
   0
 LINE
   5
-13B
+146
 330
-137
+142
 100
 AcDbEntity
   8
@@ -9861,9 +10195,9 @@ AcDbLine
   0
 LINE
   5
-13C
+147
 330
-137
+142
 100
 AcDbEntity
   8
@@ -9891,9 +10225,9 @@ AcDbLine
   0
 LINE
   5
-13D
+148
 330
-137
+142
 100
 AcDbEntity
   8
@@ -9921,9 +10255,9 @@ AcDbLine
   0
 LINE
   5
-13E
+149
 330
-137
+142
 100
 AcDbEntity
   8
@@ -9951,9 +10285,9 @@ AcDbLine
   0
 LINE
   5
-13F
+14A
 330
-137
+142
 100
 AcDbEntity
   8
@@ -9981,9 +10315,9 @@ AcDbLine
   0
 LINE
   5
-140
+14B
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10011,9 +10345,9 @@ AcDbLine
   0
 LINE
   5
-141
+14C
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10041,9 +10375,9 @@ AcDbLine
   0
 LINE
   5
+14D
+330
 142
-330
-137
 100
 AcDbEntity
   8
@@ -10071,9 +10405,9 @@ AcDbLine
   0
 LINE
   5
-143
+14E
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10101,9 +10435,9 @@ AcDbLine
   0
 LINE
   5
-144
+14F
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10131,9 +10465,9 @@ AcDbLine
   0
 LINE
   5
-145
+150
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10161,9 +10495,9 @@ AcDbLine
   0
 LINE
   5
-146
+151
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10191,9 +10525,9 @@ AcDbLine
   0
 LINE
   5
-147
+152
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10221,9 +10555,9 @@ AcDbLine
   0
 LINE
   5
-148
+153
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10251,9 +10585,9 @@ AcDbLine
   0
 LINE
   5
-149
+154
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10281,9 +10615,9 @@ AcDbLine
   0
 LINE
   5
-14A
+155
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10311,9 +10645,9 @@ AcDbLine
   0
 POINT
   5
-14B
+156
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10339,9 +10673,9 @@ w
   0
 ENDBLK
   5
-139
+144
 330
-137
+142
 100
 AcDbEntity
   8
@@ -10351,9 +10685,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-14D
+158
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10377,9 +10711,9 @@ legend-high-speed-earthing-switch-future
   0
 LINE
   5
-14F
+15A
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10407,9 +10741,9 @@ AcDbLine
   0
 LINE
   5
-150
+15B
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10437,9 +10771,9 @@ AcDbLine
   0
 LINE
   5
-151
+15C
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10467,9 +10801,9 @@ AcDbLine
   0
 LINE
   5
-152
+15D
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10497,9 +10831,9 @@ AcDbLine
   0
 LINE
   5
-153
+15E
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10527,9 +10861,9 @@ AcDbLine
   0
 LINE
   5
-154
+15F
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10557,9 +10891,9 @@ AcDbLine
   0
 LINE
   5
-155
+160
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10587,9 +10921,9 @@ AcDbLine
   0
 LINE
   5
-156
+161
 330
-14C
+157
 100
 AcDbEntity
   8
@@ -10610,282 +10944,6 @@ AcDbLine
 0.0
  11
 16.418
- 21
--0.01
- 31
-0.0
-  0
-LINE
-  5
-157
-330
-14C
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-35.24
- 20
--0.01
- 30
-0.0
- 11
-16.418
- 21
--0.01
- 31
-0.0
-  0
-LINE
-  5
-158
-330
-14C
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--0.009
- 20
--0.01
- 30
-0.0
- 11
-8.204
- 21
--0.01
- 31
-0.0
-  0
-LINE
-  5
-159
-330
-14C
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-7.588
- 20
-14.979
- 30
-0.0
- 11
-15.802
- 21
-14.979
- 31
-0.0
-  0
-LINE
-  5
-15A
-330
-14C
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-15.802
- 20
-14.979
- 30
-0.0
- 11
-15.802
- 21
-23.193
- 31
-0.0
-  0
-LINE
-  5
-15B
-330
-14C
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-15.802
- 20
-23.193
- 30
-0.0
- 11
-7.588
- 21
-23.193
- 31
-0.0
-  0
-LINE
-  5
-15C
-330
-14C
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-7.588
- 20
-23.193
- 30
-0.0
- 11
-7.588
- 21
-14.979
- 31
-0.0
-  0
-POINT
-  5
-15D
-330
-14C
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
-0.0
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t1
-1000
-w
-  0
-ENDBLK
-  5
-14E
-330
-14C
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-15F
-330
-15E
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-high-speed-earthing-switch
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-high-speed-earthing-switch
-  1
-
-  0
-LINE
-  5
-161
-330
-15E
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-41.4
- 20
--0.01
- 30
-0.0
- 11
-35.24
  21
 -0.01
  31
@@ -10895,7 +10953,283 @@ LINE
   5
 162
 330
-15E
+157
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+35.24
+ 20
+-0.01
+ 30
+0.0
+ 11
+16.418
+ 21
+-0.01
+ 31
+0.0
+  0
+LINE
+  5
+163
+330
+157
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-0.009
+ 20
+-0.01
+ 30
+0.0
+ 11
+8.204
+ 21
+-0.01
+ 31
+0.0
+  0
+LINE
+  5
+164
+330
+157
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.588
+ 20
+14.979
+ 30
+0.0
+ 11
+15.802
+ 21
+14.979
+ 31
+0.0
+  0
+LINE
+  5
+165
+330
+157
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+15.802
+ 20
+14.979
+ 30
+0.0
+ 11
+15.802
+ 21
+23.193
+ 31
+0.0
+  0
+LINE
+  5
+166
+330
+157
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+15.802
+ 20
+23.193
+ 30
+0.0
+ 11
+7.588
+ 21
+23.193
+ 31
+0.0
+  0
+LINE
+  5
+167
+330
+157
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.588
+ 20
+23.193
+ 30
+0.0
+ 11
+7.588
+ 21
+14.979
+ 31
+0.0
+  0
+POINT
+  5
+168
+330
+157
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+w
+  0
+ENDBLK
+  5
+159
+330
+157
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+16A
+330
+169
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-high-speed-earthing-switch
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-high-speed-earthing-switch
+  1
+
+  0
+LINE
+  5
+16C
+330
+169
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+41.4
+ 20
+-0.01
+ 30
+0.0
+ 11
+35.24
+ 21
+-0.01
+ 31
+0.0
+  0
+LINE
+  5
+16D
+330
+169
 100
 AcDbEntity
   8
@@ -10923,9 +11257,9 @@ AcDbLine
   0
 LINE
   5
-163
+16E
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -10953,9 +11287,9 @@ AcDbLine
   0
 LINE
   5
-164
+16F
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -10983,9 +11317,9 @@ AcDbLine
   0
 LINE
   5
-165
+170
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11013,9 +11347,9 @@ AcDbLine
   0
 LINE
   5
-166
+171
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11043,9 +11377,9 @@ AcDbLine
   0
 LINE
   5
-167
+172
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11073,9 +11407,9 @@ AcDbLine
   0
 LINE
   5
-168
+173
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11103,9 +11437,9 @@ AcDbLine
   0
 LINE
   5
-169
+174
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11133,9 +11467,9 @@ AcDbLine
   0
 LINE
   5
-16A
+175
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11163,9 +11497,9 @@ AcDbLine
   0
 LINE
   5
-16B
+176
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11193,9 +11527,9 @@ AcDbLine
   0
 LINE
   5
-16C
+177
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11223,9 +11557,9 @@ AcDbLine
   0
 LINE
   5
-16D
+178
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11253,9 +11587,9 @@ AcDbLine
   0
 LINE
   5
-16E
+179
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11283,9 +11617,9 @@ AcDbLine
   0
 POINT
   5
-16F
+17A
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11311,9 +11645,9 @@ w
   0
 ENDBLK
   5
-160
+16B
 330
-15E
+169
 100
 AcDbEntity
   8
@@ -11323,9 +11657,219 @@ AcDbBlockEnd
   0
 BLOCK
   5
-171
+17C
 330
-170
+17B
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-isolating-link
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-isolating-link
+  1
+
+  0
+LINE
+  5
+17E
+330
+17B
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+ 11
+0.0
+ 21
+7.0
+ 31
+0.0
+  0
+LINE
+  5
+17F
+330
+17B
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-7.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-20.0
+ 31
+0.0
+  0
+LINE
+  5
+180
+330
+17B
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+7.0
+ 30
+0.0
+ 11
+6.0
+ 21
+-5.0
+ 31
+0.0
+  0
+CIRCLE
+  5
+181
+330
+17B
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+0.0
+ 20
+7.0
+ 30
+0.0
+ 40
+1.0
+  0
+POINT
+  5
+182
+330
+17B
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+183
+330
+17B
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+17D
+330
+17B
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+185
+330
+184
 100
 AcDbEntity
   8
@@ -11349,9 +11893,9 @@ legend-line-trap-alt
   0
 LINE
   5
-173
+187
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11379,9 +11923,9 @@ AcDbLine
   0
 LINE
   5
-174
+188
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11409,9 +11953,9 @@ AcDbLine
   0
 LINE
   5
-175
+189
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11439,9 +11983,9 @@ AcDbLine
   0
 LINE
   5
-176
+18A
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11469,9 +12013,9 @@ AcDbLine
   0
 ARC
   5
-177
+18B
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11501,9 +12045,9 @@ AcDbArc
   0
 ARC
   5
-178
+18C
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11533,9 +12077,9 @@ AcDbArc
   0
 ARC
   5
-179
+18D
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11565,9 +12109,9 @@ AcDbArc
   0
 ARC
   5
-17A
+18E
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11597,9 +12141,9 @@ AcDbArc
   0
 LINE
   5
-17B
+18F
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11627,9 +12171,9 @@ AcDbLine
   0
 LINE
   5
-17C
+190
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11657,9 +12201,9 @@ AcDbLine
   0
 LINE
   5
-17D
+191
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11687,9 +12231,9 @@ AcDbLine
   0
 LINE
   5
-17E
+192
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11717,9 +12261,9 @@ AcDbLine
   0
 LINE
   5
-17F
+193
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11747,9 +12291,9 @@ AcDbLine
   0
 LINE
   5
-180
+194
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11777,9 +12321,9 @@ AcDbLine
   0
 LINE
   5
-181
+195
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11807,9 +12351,9 @@ AcDbLine
   0
 LINE
   5
-182
+196
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11837,9 +12381,9 @@ AcDbLine
   0
 POINT
   5
-183
+197
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11865,9 +12409,9 @@ n
   0
 POINT
   5
-184
+198
 330
-170
+184
 100
 AcDbEntity
   8
@@ -11893,351 +12437,9 @@ s
   0
 ENDBLK
   5
-172
-330
-170
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
 186
 330
-185
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-line-trap-future
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-line-trap-future
-  1
-
-  0
-LINE
-  5
-188
-330
-185
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-1.667
- 20
--16.683
- 30
-0.0
- 11
-0.0
- 21
--16.683
- 31
-0.0
-  0
-LINE
-  5
-189
-330
-185
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--20.017
- 30
-0.0
- 11
-0.0
- 21
--16.683
- 31
-0.0
-  0
-LINE
-  5
-18A
-330
-185
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
-19.983
- 30
-0.0
- 11
-0.0
- 21
-16.65
- 31
-0.0
-  0
-LINE
-  5
-18B
-330
-185
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-1.667
- 20
-16.65
- 30
-0.0
- 11
-0.0
- 21
-16.65
- 31
-0.0
-  0
-ARC
-  5
-18C
-330
-185
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-1.6024496320691604
- 20
-12.4835
- 30
-0.0
- 40
-4.167
-100
-AcDbArc
- 50
-270.887595772082
- 51
-89.11240422791796
-  0
-ARC
-  5
-18D
-330
-185
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-1.667
- 20
-4.15
- 30
-0.0
- 40
-4.167
-100
-AcDbArc
- 50
-270.0
- 51
-90.0
-  0
-ARC
-  5
-18E
-330
-185
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-1.602449632069211
- 20
--4.1834999999999996
- 30
-0.0
- 40
-4.167
-100
-AcDbArc
- 50
-270.88759577208134
- 51
-89.11240422791867
-  0
-ARC
-  5
-18F
-330
-185
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-1.602449632069211
- 20
--12.5165
- 30
-0.0
- 40
-4.167
-100
-AcDbArc
- 50
-270.88759577208134
- 51
-89.11240422791867
-  0
-POINT
-  5
-190
-330
-185
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
-20.0
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t1
-1000
-n
-  0
-POINT
-  5
-191
-330
-185
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
--20.0
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t2
-1000
-s
-  0
-ENDBLK
-  5
-187
-330
-185
+184
 100
 AcDbEntity
   8
@@ -12246,194 +12448,194 @@ AcDbEntity
 AcDbBlockEnd
   0
 BLOCK
-  5
-193
-330
-192
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-line-trap
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-line-trap
-  1
-
-  0
-LINE
-  5
-195
-330
-192
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-1.667
- 20
--16.683
- 30
-0.0
- 11
-0.0
- 21
--16.683
- 31
-0.0
-  0
-LINE
-  5
-196
-330
-192
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--20.017
- 30
-0.0
- 11
-0.0
- 21
--16.683
- 31
-0.0
-  0
-LINE
-  5
-197
-330
-192
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
-19.983
- 30
-0.0
- 11
-0.0
- 21
-16.65
- 31
-0.0
-  0
-LINE
-  5
-198
-330
-192
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-1.667
- 20
-16.65
- 30
-0.0
- 11
-0.0
- 21
-16.65
- 31
-0.0
-  0
-ARC
-  5
-199
-330
-192
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-1.6024496320691604
- 20
-12.4835
- 30
-0.0
- 40
-4.167
-100
-AcDbArc
- 50
-270.887595772082
- 51
-89.11240422791796
-  0
-ARC
   5
 19A
 330
-192
+199
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-line-trap-future
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-line-trap-future
+  1
+
+  0
+LINE
+  5
+19C
+330
+199
 100
 AcDbEntity
   8
 0
   6
-CONTINUOUS
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+1.667
+ 20
+-16.683
+ 30
+0.0
+ 11
+0.0
+ 21
+-16.683
+ 31
+0.0
+  0
+LINE
+  5
+19D
+330
+199
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-20.017
+ 30
+0.0
+ 11
+0.0
+ 21
+-16.683
+ 31
+0.0
+  0
+LINE
+  5
+19E
+330
+199
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+19.983
+ 30
+0.0
+ 11
+0.0
+ 21
+16.65
+ 31
+0.0
+  0
+LINE
+  5
+19F
+330
+199
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+1.667
+ 20
+16.65
+ 30
+0.0
+ 11
+0.0
+ 21
+16.65
+ 31
+0.0
+  0
+ARC
+  5
+1A0
+330
+199
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+1.6024496320691604
+ 20
+12.4835
+ 30
+0.0
+ 40
+4.167
+100
+AcDbArc
+ 50
+270.887595772082
+ 51
+89.11240422791796
+  0
+ARC
+  5
+1A1
+330
+199
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
  62
 0
 370
@@ -12457,15 +12659,15 @@ AcDbArc
   0
 ARC
   5
-19B
+1A2
 330
-192
+199
 100
 AcDbEntity
   8
 0
   6
-CONTINUOUS
+SVG_DASH_3_7_2_7
  62
 0
 370
@@ -12489,15 +12691,15 @@ AcDbArc
   0
 ARC
   5
-19C
+1A3
 330
-192
+199
 100
 AcDbEntity
   8
 0
   6
-CONTINUOUS
+SVG_DASH_3_7_2_7
  62
 0
 370
@@ -12521,9 +12723,9 @@ AcDbArc
   0
 POINT
   5
-19D
+1A4
 330
-192
+199
 100
 AcDbEntity
   8
@@ -12549,9 +12751,9 @@ n
   0
 POINT
   5
-19E
+1A5
 330
-192
+199
 100
 AcDbEntity
   8
@@ -12577,9 +12779,9 @@ s
   0
 ENDBLK
   5
-194
+19B
 330
-192
+199
 100
 AcDbEntity
   8
@@ -12589,9 +12791,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-1A0
+1A7
 330
-19F
+1A6
 100
 AcDbEntity
   8
@@ -12599,7 +12801,7 @@ AcDbEntity
 100
 AcDbBlockBegin
   2
-legend-neutral-earthing-resistor-future
+legend-line-trap
  70
 0
  10
@@ -12609,231 +12811,21 @@ legend-neutral-earthing-resistor-future
  30
 0.0
   3
-legend-neutral-earthing-resistor-future
+legend-line-trap
   1
 
-  0
-LINE
-  5
-1A2
-330
-19F
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-39.996
- 20
-0.009
- 30
-0.0
- 11
-35.829
- 21
--5.825
- 31
-0.0
-  0
-LINE
-  5
-1A3
-330
-19F
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-35.829
- 20
--5.825
- 30
-0.0
- 11
-31.663
- 21
-5.842
- 31
-0.0
-  0
-LINE
-  5
-1A4
-330
-19F
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-31.663
- 20
-5.842
- 30
-0.0
- 11
-27.496
- 21
--5.825
- 31
-0.0
-  0
-LINE
-  5
-1A5
-330
-19F
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-27.496
- 20
--5.825
- 30
-0.0
- 11
-23.329
- 21
-5.842
- 31
-0.0
-  0
-LINE
-  5
-1A6
-330
-19F
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-23.329
- 20
-5.842
- 30
-0.0
- 11
-19.163
- 21
--5.825
- 31
-0.0
-  0
-LINE
-  5
-1A7
-330
-19F
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-19.163
- 20
--5.825
- 30
-0.0
- 11
-14.996
- 21
-5.842
- 31
-0.0
-  0
-LINE
-  5
-1A8
-330
-19F
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-14.996
- 20
-5.842
- 30
-0.0
- 11
-10.829
- 21
--5.825
- 31
-0.0
   0
 LINE
   5
 1A9
 330
-19F
+1A6
 100
 AcDbEntity
   8
 0
   6
-SVG_DASH_3_7_2_7
+CONTINUOUS
  62
 0
 370
@@ -12841,15 +12833,15 @@ SVG_DASH_3_7_2_7
 100
 AcDbLine
  10
-10.829
+1.667
  20
--5.825
+-16.683
  30
 0.0
  11
-6.663
+0.0
  21
-0.009
+-16.683
  31
 0.0
   0
@@ -12857,13 +12849,13 @@ LINE
   5
 1AA
 330
-19F
+1A6
 100
 AcDbEntity
   8
 0
   6
-SVG_DASH_3_7_2_7
+CONTINUOUS
  62
 0
 370
@@ -12871,15 +12863,15 @@ SVG_DASH_3_7_2_7
 100
 AcDbLine
  10
-39.996
+0.0
  20
-0.009
+-20.017
  30
 0.0
  11
-46.663
+0.0
  21
-0.009
+-16.683
  31
 0.0
   0
@@ -12887,7 +12879,559 @@ LINE
   5
 1AB
 330
-19F
+1A6
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+19.983
+ 30
+0.0
+ 11
+0.0
+ 21
+16.65
+ 31
+0.0
+  0
+LINE
+  5
+1AC
+330
+1A6
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+1.667
+ 20
+16.65
+ 30
+0.0
+ 11
+0.0
+ 21
+16.65
+ 31
+0.0
+  0
+ARC
+  5
+1AD
+330
+1A6
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+1.6024496320691604
+ 20
+12.4835
+ 30
+0.0
+ 40
+4.167
+100
+AcDbArc
+ 50
+270.887595772082
+ 51
+89.11240422791796
+  0
+ARC
+  5
+1AE
+330
+1A6
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+1.667
+ 20
+4.15
+ 30
+0.0
+ 40
+4.167
+100
+AcDbArc
+ 50
+270.0
+ 51
+90.0
+  0
+ARC
+  5
+1AF
+330
+1A6
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+1.602449632069211
+ 20
+-4.1834999999999996
+ 30
+0.0
+ 40
+4.167
+100
+AcDbArc
+ 50
+270.88759577208134
+ 51
+89.11240422791867
+  0
+ARC
+  5
+1B0
+330
+1A6
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+1.602449632069211
+ 20
+-12.5165
+ 30
+0.0
+ 40
+4.167
+100
+AcDbArc
+ 50
+270.88759577208134
+ 51
+89.11240422791867
+  0
+POINT
+  5
+1B1
+330
+1A6
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+1B2
+330
+1A6
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+1A8
+330
+1A6
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+1B4
+330
+1B3
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-neutral-earthing-resistor-future
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-neutral-earthing-resistor-future
+  1
+
+  0
+LINE
+  5
+1B6
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+39.996
+ 20
+0.009
+ 30
+0.0
+ 11
+35.829
+ 21
+-5.825
+ 31
+0.0
+  0
+LINE
+  5
+1B7
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+35.829
+ 20
+-5.825
+ 30
+0.0
+ 11
+31.663
+ 21
+5.842
+ 31
+0.0
+  0
+LINE
+  5
+1B8
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+31.663
+ 20
+5.842
+ 30
+0.0
+ 11
+27.496
+ 21
+-5.825
+ 31
+0.0
+  0
+LINE
+  5
+1B9
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+27.496
+ 20
+-5.825
+ 30
+0.0
+ 11
+23.329
+ 21
+5.842
+ 31
+0.0
+  0
+LINE
+  5
+1BA
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+23.329
+ 20
+5.842
+ 30
+0.0
+ 11
+19.163
+ 21
+-5.825
+ 31
+0.0
+  0
+LINE
+  5
+1BB
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+19.163
+ 20
+-5.825
+ 30
+0.0
+ 11
+14.996
+ 21
+5.842
+ 31
+0.0
+  0
+LINE
+  5
+1BC
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+14.996
+ 20
+5.842
+ 30
+0.0
+ 11
+10.829
+ 21
+-5.825
+ 31
+0.0
+  0
+LINE
+  5
+1BD
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+10.829
+ 20
+-5.825
+ 30
+0.0
+ 11
+6.663
+ 21
+0.009
+ 31
+0.0
+  0
+LINE
+  5
+1BE
+330
+1B3
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+39.996
+ 20
+0.009
+ 30
+0.0
+ 11
+46.663
+ 21
+0.009
+ 31
+0.0
+  0
+LINE
+  5
+1BF
+330
+1B3
 100
 AcDbEntity
   8
@@ -12915,9 +13459,9 @@ AcDbLine
   0
 POINT
   5
-1AC
+1C0
 330
-19F
+1B3
 100
 AcDbEntity
   8
@@ -12943,9 +13487,9 @@ w
   0
 POINT
   5
-1AD
+1C1
 330
-19F
+1B3
 100
 AcDbEntity
   8
@@ -12971,9 +13515,9 @@ e
   0
 ENDBLK
   5
-1A1
+1B5
 330
-19F
+1B3
 100
 AcDbEntity
   8
@@ -12983,9 +13527,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-1AF
+1C3
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13009,9 +13553,9 @@ legend-neutral-earthing-resistor
   0
 LINE
   5
-1B1
+1C5
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13039,9 +13583,9 @@ AcDbLine
   0
 LINE
   5
-1B2
+1C6
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13069,9 +13613,9 @@ AcDbLine
   0
 LINE
   5
-1B3
+1C7
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13099,9 +13643,9 @@ AcDbLine
   0
 LINE
   5
-1B4
+1C8
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13129,9 +13673,9 @@ AcDbLine
   0
 LINE
   5
-1B5
+1C9
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13159,9 +13703,9 @@ AcDbLine
   0
 LINE
   5
-1B6
+1CA
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13189,9 +13733,9 @@ AcDbLine
   0
 LINE
   5
-1B7
+1CB
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13219,9 +13763,9 @@ AcDbLine
   0
 LINE
   5
-1B8
+1CC
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13249,9 +13793,9 @@ AcDbLine
   0
 LINE
   5
-1B9
+1CD
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13279,9 +13823,9 @@ AcDbLine
   0
 LINE
   5
-1BA
+1CE
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13309,9 +13853,9 @@ AcDbLine
   0
 POINT
   5
-1BB
+1CF
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13337,9 +13881,9 @@ w
   0
 POINT
   5
-1BC
+1D0
 330
-1AE
+1C2
 100
 AcDbEntity
   8
@@ -13365,317 +13909,9 @@ e
   0
 ENDBLK
   5
-1B0
-330
-1AE
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-1BE
-330
-1BD
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-ohl-feeder-future
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-ohl-feeder-future
-  1
-
-  0
-LINE
-  5
-1C0
-330
-1BD
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
-19.983
- 30
-0.0
- 11
-0.0
- 21
--10.357
- 31
-0.0
-  0
-LINE
-  5
-1C1
-330
-1BD
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--20.017
- 30
-0.0
- 11
-0.0
- 21
--10.357
- 31
-0.0
-  0
-LINE
-  5
-1C2
-330
-1BD
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--20.017
- 30
-0.0
- 11
--2.588
- 21
--10.357
- 31
-0.0
-  0
-LINE
-  5
-1C3
-330
-1BD
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--2.588
- 20
--10.357
- 30
-0.0
- 11
-2.588
- 21
--10.357
- 31
-0.0
-  0
-LINE
-  5
 1C4
 330
-1BD
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-2.588
- 20
--10.357
- 30
-0.0
- 11
-0.0
- 21
--20.017
- 31
-0.0
-  0
-HATCH
-  5
-1C5
-330
-1BD
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbHatch
- 10
-0.0
- 20
-0.0
- 30
-0.0
-210
-0.0
-220
-0.0
-230
-1.0
-  2
-SOLID
- 70
-1
- 71
-0
- 91
-1
- 92
-3
- 72
-0
- 73
-1
- 93
-3
- 10
-0.0
- 20
--20.017
- 10
--2.588
- 20
--10.357
- 10
-2.588
- 20
--10.357
- 97
-0
- 75
-1
- 76
-1
- 98
-0
-  0
-POINT
-  5
-1C6
-330
-1BD
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
-20.0
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t1
-1000
-n
-  0
-POINT
-  5
-1C7
-330
-1BD
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
--20.0
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t2
-1000
-s
-  0
-ENDBLK
-  5
-1BF
-330
-1BD
+1C2
 100
 AcDbEntity
   8
@@ -13684,318 +13920,10 @@ AcDbEntity
 AcDbBlockEnd
   0
 BLOCK
-  5
-1C9
-330
-1C8
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-ohl-feeder
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-ohl-feeder
-  1
-
-  0
-LINE
-  5
-1CB
-330
-1C8
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
-19.983
- 30
-0.0
- 11
-0.0
- 21
--10.357
- 31
-0.0
-  0
-LINE
-  5
-1CC
-330
-1C8
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--20.017
- 30
-0.0
- 11
-0.0
- 21
--10.357
- 31
-0.0
-  0
-LINE
-  5
-1CD
-330
-1C8
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--20.017
- 30
-0.0
- 11
--2.588
- 21
--10.357
- 31
-0.0
-  0
-LINE
-  5
-1CE
-330
-1C8
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--2.588
- 20
--10.357
- 30
-0.0
- 11
-2.588
- 21
--10.357
- 31
-0.0
-  0
-LINE
-  5
-1CF
-330
-1C8
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-2.588
- 20
--10.357
- 30
-0.0
- 11
-0.0
- 21
--20.017
- 31
-0.0
-  0
-HATCH
-  5
-1D0
-330
-1C8
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbHatch
- 10
-0.0
- 20
-0.0
- 30
-0.0
-210
-0.0
-220
-0.0
-230
-1.0
-  2
-SOLID
- 70
-1
- 71
-0
- 91
-1
- 92
-3
- 72
-0
- 73
-1
- 93
-3
- 10
-0.0
- 20
--20.017
- 10
--2.588
- 20
--10.357
- 10
-2.588
- 20
--10.357
- 97
-0
- 75
-1
- 76
-1
- 98
-0
-  0
-POINT
-  5
-1D1
-330
-1C8
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
-20.0
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t1
-1000
-n
-  0
-POINT
   5
 1D2
 330
-1C8
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
--20.0
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t2
-1000
-s
-  0
-ENDBLK
-  5
-1CA
-330
-1C8
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-1D4
-330
-1D3
+1D1
 100
 AcDbEntity
   8
@@ -14003,7 +13931,7 @@ AcDbEntity
 100
 AcDbBlockBegin
   2
-legend-sf6-air-bushing-future
+legend-ohl-feeder-future
  70
 0
  10
@@ -14013,15 +13941,75 @@ legend-sf6-air-bushing-future
  30
 0.0
   3
-legend-sf6-air-bushing-future
+legend-ohl-feeder-future
   1
 
+  0
+LINE
+  5
+1D4
+330
+1D1
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+19.983
+ 30
+0.0
+ 11
+0.0
+ 21
+-10.357
+ 31
+0.0
+  0
+LINE
+  5
+1D5
+330
+1D1
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-20.017
+ 30
+0.0
+ 11
+0.0
+ 21
+-10.357
+ 31
+0.0
   0
 LINE
   5
 1D6
 330
-1D3
+1D1
 100
 AcDbEntity
   8
@@ -14035,15 +14023,15 @@ SVG_DASH_3_7_2_7
 100
 AcDbLine
  10
--3.344
+0.0
  20
-0.009
+-20.017
  30
 0.0
  11
--13.344
+-2.588
  21
-0.009
+-10.357
  31
 0.0
   0
@@ -14051,7 +14039,7 @@ LINE
   5
 1D7
 330
-1D3
+1D1
 100
 AcDbEntity
   8
@@ -14065,15 +14053,15 @@ SVG_DASH_3_7_2_7
 100
 AcDbLine
  10
-13.323
+-2.588
  20
-0.009
+-10.357
  30
 0.0
  11
-3.323
+2.588
  21
-0.009
+-10.357
  31
 0.0
   0
@@ -14081,7 +14069,7 @@ LINE
   5
 1D8
 330
-1D3
+1D1
 100
 AcDbEntity
   8
@@ -14095,811 +14083,23 @@ SVG_DASH_3_7_2_7
 100
 AcDbLine
  10
--0.01
+2.588
  20
--13.324
- 30
-0.0
- 11
--0.01
- 21
-13.342
- 31
-0.0
-  0
-LINE
-  5
-1D9
-330
-1D3
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--3.344
- 20
-6.676
- 30
-0.0
- 11
--3.344
- 21
--6.658
- 31
-0.0
-  0
-LINE
-  5
-1DA
-330
-1D3
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-3.323
- 20
-6.676
- 30
-0.0
- 11
-3.323
- 21
--6.658
- 31
-0.0
-  0
-LINE
-  5
-1DB
-330
-1D3
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--13.344
- 20
-6.676
- 30
-0.0
- 11
--13.344
- 21
-0.009
- 31
-0.0
-  0
-LINE
-  5
-1DC
-330
-1D3
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-13.323
- 20
-6.676
- 30
-0.0
- 11
-13.323
- 21
-0.009
- 31
-0.0
-  0
-POINT
-  5
-1DD
-330
-1D3
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
-13.333
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t1
-1000
-n
-  0
-POINT
-  5
-1DE
-330
-1D3
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
--13.333
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t2
-1000
-s
-  0
-ENDBLK
-  5
-1D5
-330
-1D3
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-1E0
-330
-1DF
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-sf6-air-bushing
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-sf6-air-bushing
-  1
-
-  0
-LINE
-  5
-1E2
-330
-1DF
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--3.344
- 20
-0.009
- 30
-0.0
- 11
--13.344
- 21
-0.009
- 31
-0.0
-  0
-LINE
-  5
-1E3
-330
-1DF
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-13.323
- 20
-0.009
- 30
-0.0
- 11
-3.323
- 21
-0.009
- 31
-0.0
-  0
-LINE
-  5
-1E4
-330
-1DF
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--0.01
- 20
--13.324
- 30
-0.0
- 11
--0.01
- 21
-13.342
- 31
-0.0
-  0
-LINE
-  5
-1E5
-330
-1DF
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--3.344
- 20
-6.676
- 30
-0.0
- 11
--3.344
- 21
--6.658
- 31
-0.0
-  0
-LINE
-  5
-1E6
-330
-1DF
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-3.323
- 20
-6.676
- 30
-0.0
- 11
-3.323
- 21
--6.658
- 31
-0.0
-  0
-LINE
-  5
-1E7
-330
-1DF
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--13.344
- 20
-6.676
- 30
-0.0
- 11
--13.344
- 21
-0.009
- 31
-0.0
-  0
-LINE
-  5
-1E8
-330
-1DF
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-13.323
- 20
-6.676
- 30
-0.0
- 11
-13.323
- 21
-0.009
- 31
-0.0
-  0
-POINT
-  5
-1E9
-330
-1DF
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
-13.333
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t1
-1000
-n
-  0
-POINT
-  5
-1EA
-330
-1DF
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
--13.333
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t2
-1000
-s
-  0
-ENDBLK
-  5
-1E1
-330
-1DF
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-1EC
-330
-1EB
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-sf6-cable-compartment-future
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-sf6-cable-compartment-future
-  1
-
-  0
-LINE
-  5
-1EE
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
-14.91
- 30
-0.0
- 11
--8.609
- 21
--0.0
- 31
-0.0
-  0
-LINE
-  5
-1EF
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--8.609
- 20
--0.0
- 30
-0.0
- 11
-8.611
- 21
--0.0
- 31
-0.0
-  0
-LINE
-  5
-1F0
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-8.611
- 20
--0.0
+-10.357
  30
 0.0
  11
 0.0
  21
-14.91
- 31
-0.0
-  0
-LINE
-  5
-1F1
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--14.91
- 30
-0.0
- 11
-8.611
- 21
--0.0
- 31
-0.0
-  0
-LINE
-  5
-1F2
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-8.611
- 20
--0.0
- 30
-0.0
- 11
--8.609
- 21
--0.0
- 31
-0.0
-  0
-LINE
-  5
-1F3
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--8.609
- 20
--0.0
- 30
-0.0
- 11
-0.0
- 21
--14.91
- 31
-0.0
-  0
-LINE
-  5
-1F4
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--14.91
- 30
-0.0
- 11
-8.611
- 21
--0.0
- 31
-0.0
-  0
-LINE
-  5
-1F5
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-8.611
- 20
--0.0
- 30
-0.0
- 11
--8.609
- 21
--0.0
- 31
-0.0
-  0
-LINE
-  5
-1F6
-330
-1EB
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
--8.609
- 20
--0.0
- 30
-0.0
- 11
-0.0
- 21
--14.91
+-20.017
  31
 0.0
   0
 HATCH
   5
-1F7
+1D9
 330
-1EB
+1D1
 100
 AcDbEntity
   8
@@ -14941,15 +14141,15 @@ SOLID
  10
 0.0
  20
--14.91
+-20.017
  10
-8.611
+-2.588
  20
--0.0
+-10.357
  10
--8.609
+2.588
  20
--0.0
+-10.357
  97
 0
  75
@@ -14961,9 +14161,9 @@ SOLID
   0
 POINT
   5
-1F8
+1DA
 330
-1EB
+1D1
 100
 AcDbEntity
   8
@@ -14977,7 +14177,7 @@ AcDbPoint
  10
 0.0
  20
-14.91
+20.0
  30
 0.0
 1001
@@ -14989,9 +14189,9 @@ n
   0
 POINT
   5
-1F9
+1DB
 330
-1EB
+1D1
 100
 AcDbEntity
   8
@@ -15005,7 +14205,7 @@ AcDbPoint
  10
 0.0
  20
--14.91
+-20.0
  30
 0.0
 1001
@@ -15017,9 +14217,9 @@ s
   0
 ENDBLK
   5
-1ED
+1D3
 330
-1EB
+1D1
 100
 AcDbEntity
   8
@@ -15029,9 +14229,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-1FB
+1DD
 330
-1FA
+1DC
 100
 AcDbEntity
   8
@@ -15039,7 +14239,7 @@ AcDbEntity
 100
 AcDbBlockBegin
   2
-legend-sf6-cable-compartment
+legend-ohl-feeder
  70
 0
  10
@@ -15049,15 +14249,15 @@ legend-sf6-cable-compartment
  30
 0.0
   3
-legend-sf6-cable-compartment
+legend-ohl-feeder
   1
 
   0
 LINE
   5
-1FD
+1DF
 330
-1FA
+1DC
 100
 AcDbEntity
   8
@@ -15073,147 +14273,913 @@ AcDbLine
  10
 0.0
  20
-14.91
+19.983
  30
 0.0
  11
--8.609
+0.0
  21
--0.0
+-10.357
  31
 0.0
   0
 LINE
+  5
+1E0
+330
+1DC
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-20.017
+ 30
+0.0
+ 11
+0.0
+ 21
+-10.357
+ 31
+0.0
+  0
+LINE
+  5
+1E1
+330
+1DC
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-20.017
+ 30
+0.0
+ 11
+-2.588
+ 21
+-10.357
+ 31
+0.0
+  0
+LINE
+  5
+1E2
+330
+1DC
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-2.588
+ 20
+-10.357
+ 30
+0.0
+ 11
+2.588
+ 21
+-10.357
+ 31
+0.0
+  0
+LINE
+  5
+1E3
+330
+1DC
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+2.588
+ 20
+-10.357
+ 30
+0.0
+ 11
+0.0
+ 21
+-20.017
+ 31
+0.0
+  0
+HATCH
+  5
+1E4
+330
+1DC
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbHatch
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+210
+0.0
+220
+0.0
+230
+1.0
+  2
+SOLID
+ 70
+1
+ 71
+0
+ 91
+1
+ 92
+3
+ 72
+0
+ 73
+1
+ 93
+3
+ 10
+0.0
+ 20
+-20.017
+ 10
+-2.588
+ 20
+-10.357
+ 10
+2.588
+ 20
+-10.357
+ 97
+0
+ 75
+1
+ 76
+1
+ 98
+0
+  0
+POINT
+  5
+1E5
+330
+1DC
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+1E6
+330
+1DC
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+1DE
+330
+1DC
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+1E8
+330
+1E7
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-sf6-air-bushing-future
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-sf6-air-bushing-future
+  1
+
+  0
+LINE
+  5
+1EA
+330
+1E7
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-3.344
+ 20
+0.009
+ 30
+0.0
+ 11
+-13.344
+ 21
+0.009
+ 31
+0.0
+  0
+LINE
+  5
+1EB
+330
+1E7
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+13.323
+ 20
+0.009
+ 30
+0.0
+ 11
+3.323
+ 21
+0.009
+ 31
+0.0
+  0
+LINE
+  5
+1EC
+330
+1E7
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-0.01
+ 20
+-13.324
+ 30
+0.0
+ 11
+-0.01
+ 21
+13.342
+ 31
+0.0
+  0
+LINE
+  5
+1ED
+330
+1E7
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-3.344
+ 20
+6.676
+ 30
+0.0
+ 11
+-3.344
+ 21
+-6.658
+ 31
+0.0
+  0
+LINE
+  5
+1EE
+330
+1E7
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+3.323
+ 20
+6.676
+ 30
+0.0
+ 11
+3.323
+ 21
+-6.658
+ 31
+0.0
+  0
+LINE
+  5
+1EF
+330
+1E7
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-13.344
+ 20
+6.676
+ 30
+0.0
+ 11
+-13.344
+ 21
+0.009
+ 31
+0.0
+  0
+LINE
+  5
+1F0
+330
+1E7
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+13.323
+ 20
+6.676
+ 30
+0.0
+ 11
+13.323
+ 21
+0.009
+ 31
+0.0
+  0
+POINT
+  5
+1F1
+330
+1E7
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+13.333
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+1F2
+330
+1E7
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-13.333
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+1E9
+330
+1E7
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+1F4
+330
+1F3
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-sf6-air-bushing
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-sf6-air-bushing
+  1
+
+  0
+LINE
+  5
+1F6
+330
+1F3
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-3.344
+ 20
+0.009
+ 30
+0.0
+ 11
+-13.344
+ 21
+0.009
+ 31
+0.0
+  0
+LINE
+  5
+1F7
+330
+1F3
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+13.323
+ 20
+0.009
+ 30
+0.0
+ 11
+3.323
+ 21
+0.009
+ 31
+0.0
+  0
+LINE
+  5
+1F8
+330
+1F3
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-0.01
+ 20
+-13.324
+ 30
+0.0
+ 11
+-0.01
+ 21
+13.342
+ 31
+0.0
+  0
+LINE
+  5
+1F9
+330
+1F3
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-3.344
+ 20
+6.676
+ 30
+0.0
+ 11
+-3.344
+ 21
+-6.658
+ 31
+0.0
+  0
+LINE
+  5
+1FA
+330
+1F3
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+3.323
+ 20
+6.676
+ 30
+0.0
+ 11
+3.323
+ 21
+-6.658
+ 31
+0.0
+  0
+LINE
+  5
+1FB
+330
+1F3
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-13.344
+ 20
+6.676
+ 30
+0.0
+ 11
+-13.344
+ 21
+0.009
+ 31
+0.0
+  0
+LINE
+  5
+1FC
+330
+1F3
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+13.323
+ 20
+6.676
+ 30
+0.0
+ 11
+13.323
+ 21
+0.009
+ 31
+0.0
+  0
+POINT
+  5
+1FD
+330
+1F3
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+13.333
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
   5
 1FE
 330
-1FA
+1F3
 100
 AcDbEntity
   8
 0
-  6
-CONTINUOUS
  62
 0
 370
 -2
 100
-AcDbLine
+AcDbPoint
  10
--8.609
+0.0
  20
--0.0
+-13.333
  30
 0.0
- 11
-8.611
- 21
--0.0
- 31
-0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
   0
-LINE
+ENDBLK
   5
-1FF
+1F5
 330
-1FA
+1F3
 100
 AcDbEntity
   8
 0
-  6
-CONTINUOUS
- 62
-0
-370
--2
 100
-AcDbLine
- 10
-8.611
- 20
--0.0
- 30
-0.0
- 11
-0.0
- 21
-14.91
- 31
-0.0
+AcDbBlockEnd
   0
-LINE
+BLOCK
   5
 200
 330
-1FA
+1FF
 100
 AcDbEntity
   8
 0
-  6
-CONTINUOUS
- 62
-0
-370
--2
 100
-AcDbLine
+AcDbBlockBegin
+  2
+legend-sf6-cable-compartment-future
+ 70
+0
  10
 0.0
  20
--14.91
+0.0
  30
 0.0
- 11
-8.611
- 21
--0.0
- 31
-0.0
-  0
-LINE
-  5
-201
-330
-1FA
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-8.611
- 20
--0.0
- 30
-0.0
- 11
--8.609
- 21
--0.0
- 31
-0.0
+  3
+legend-sf6-cable-compartment-future
+  1
+
   0
 LINE
   5
 202
 330
-1FA
+1FF
 100
 AcDbEntity
   8
 0
   6
-CONTINUOUS
+SVG_DASH_3_7_2_7
  62
 0
 370
@@ -15221,15 +15187,15 @@ CONTINUOUS
 100
 AcDbLine
  10
--8.609
+0.0
  20
--0.0
+14.91
  30
 0.0
  11
-0.0
+-8.609
  21
--14.91
+-0.0
  31
 0.0
   0
@@ -15237,13 +15203,13 @@ LINE
   5
 203
 330
-1FA
+1FF
 100
 AcDbEntity
   8
 0
   6
-CONTINUOUS
+SVG_DASH_3_7_2_7
  62
 0
 370
@@ -15251,9 +15217,9 @@ CONTINUOUS
 100
 AcDbLine
  10
-0.0
+-8.609
  20
--14.91
+-0.0
  30
 0.0
  11
@@ -15267,13 +15233,73 @@ LINE
   5
 204
 330
-1FA
+1FF
 100
 AcDbEntity
   8
 0
   6
-CONTINUOUS
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+8.611
+ 20
+-0.0
+ 30
+0.0
+ 11
+0.0
+ 21
+14.91
+ 31
+0.0
+  0
+LINE
+  5
+205
+330
+1FF
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-14.91
+ 30
+0.0
+ 11
+8.611
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+206
+330
+1FF
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
  62
 0
 370
@@ -15295,15 +15321,105 @@ AcDbLine
   0
 LINE
   5
-205
+207
 330
-1FA
+1FF
 100
 AcDbEntity
   8
 0
   6
-CONTINUOUS
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-8.609
+ 20
+-0.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-14.91
+ 31
+0.0
+  0
+LINE
+  5
+208
+330
+1FF
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-14.91
+ 30
+0.0
+ 11
+8.611
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+209
+330
+1FF
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+8.611
+ 20
+-0.0
+ 30
+0.0
+ 11
+-8.609
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+20A
+330
+1FF
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
  62
 0
 370
@@ -15325,9 +15441,9 @@ AcDbLine
   0
 HATCH
   5
-206
+20B
 330
-1FA
+1FF
 100
 AcDbEntity
   8
@@ -15389,9 +15505,9 @@ SOLID
   0
 POINT
   5
-207
+20C
 330
-1FA
+1FF
 100
 AcDbEntity
   8
@@ -15417,9 +15533,9 @@ n
   0
 POINT
   5
-208
+20D
 330
-1FA
+1FF
 100
 AcDbEntity
   8
@@ -15445,9 +15561,9 @@ s
   0
 ENDBLK
   5
-1FC
+201
 330
-1FA
+1FF
 100
 AcDbEntity
   8
@@ -15457,9 +15573,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-20A
+20F
 330
-209
+20E
 100
 AcDbEntity
   8
@@ -15467,7 +15583,7 @@ AcDbEntity
 100
 AcDbBlockBegin
   2
-legend-surge-arrester-future
+legend-sf6-cable-compartment
  70
 0
  10
@@ -15477,171 +15593,21 @@ legend-surge-arrester-future
  30
 0.0
   3
-legend-surge-arrester-future
+legend-sf6-cable-compartment
   1
 
   0
 LINE
   5
-20C
-330
-209
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-10.0
- 20
--3.35
- 30
-0.0
- 11
-30.0
- 21
--3.35
- 31
-0.0
-  0
-LINE
-  5
-20D
-330
-209
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-30.0
- 20
--3.35
- 30
-0.0
- 11
-30.0
- 21
-3.317
- 31
-0.0
-  0
-LINE
-  5
-20E
-330
-209
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-30.0
- 20
-3.317
- 30
-0.0
- 11
-10.0
- 21
-3.317
- 31
-0.0
-  0
-LINE
-  5
-20F
-330
-209
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-10.0
- 20
-3.317
- 30
-0.0
- 11
-10.0
- 21
--3.35
- 31
-0.0
-  0
-LINE
-  5
-210
-330
-209
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-30.0
- 20
--0.017
- 30
-0.0
- 11
-40.0
- 21
--0.017
- 31
-0.0
-  0
-LINE
-  5
 211
 330
-209
+20E
 100
 AcDbEntity
   8
 0
   6
-SVG_DASH_3_7_2_7
+CONTINUOUS
  62
 0
 370
@@ -15651,13 +15617,13 @@ AcDbLine
  10
 0.0
  20
--0.017
+14.91
  30
 0.0
  11
-13.333
+-8.609
  21
--0.017
+-0.0
  31
 0.0
   0
@@ -15665,13 +15631,13 @@ LINE
   5
 212
 330
-209
+20E
 100
 AcDbEntity
   8
 0
   6
-SVG_DASH_3_7_2_7
+CONTINUOUS
  62
 0
 370
@@ -15679,15 +15645,15 @@ SVG_DASH_3_7_2_7
 100
 AcDbLine
  10
-46.667
+-8.609
  20
--1.683
+-0.0
  30
 0.0
  11
-46.667
+8.611
  21
-1.65
+-0.0
  31
 0.0
   0
@@ -15695,7 +15661,585 @@ LINE
   5
 213
 330
-209
+20E
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+8.611
+ 20
+-0.0
+ 30
+0.0
+ 11
+0.0
+ 21
+14.91
+ 31
+0.0
+  0
+LINE
+  5
+214
+330
+20E
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-14.91
+ 30
+0.0
+ 11
+8.611
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+215
+330
+20E
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+8.611
+ 20
+-0.0
+ 30
+0.0
+ 11
+-8.609
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+216
+330
+20E
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-8.609
+ 20
+-0.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-14.91
+ 31
+0.0
+  0
+LINE
+  5
+217
+330
+20E
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-14.91
+ 30
+0.0
+ 11
+8.611
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+218
+330
+20E
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+8.611
+ 20
+-0.0
+ 30
+0.0
+ 11
+-8.609
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+219
+330
+20E
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-8.609
+ 20
+-0.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-14.91
+ 31
+0.0
+  0
+HATCH
+  5
+21A
+330
+20E
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbHatch
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+210
+0.0
+220
+0.0
+230
+1.0
+  2
+SOLID
+ 70
+1
+ 71
+0
+ 91
+1
+ 92
+3
+ 72
+0
+ 73
+1
+ 93
+3
+ 10
+0.0
+ 20
+-14.91
+ 10
+8.611
+ 20
+-0.0
+ 10
+-8.609
+ 20
+-0.0
+ 97
+0
+ 75
+1
+ 76
+1
+ 98
+0
+  0
+POINT
+  5
+21B
+330
+20E
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+14.91
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+21C
+330
+20E
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-14.91
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+210
+330
+20E
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+21E
+330
+21D
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-surge-arrester-future
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-surge-arrester-future
+  1
+
+  0
+LINE
+  5
+220
+330
+21D
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+10.0
+ 20
+-3.35
+ 30
+0.0
+ 11
+30.0
+ 21
+-3.35
+ 31
+0.0
+  0
+LINE
+  5
+221
+330
+21D
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+30.0
+ 20
+-3.35
+ 30
+0.0
+ 11
+30.0
+ 21
+3.317
+ 31
+0.0
+  0
+LINE
+  5
+222
+330
+21D
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+30.0
+ 20
+3.317
+ 30
+0.0
+ 11
+10.0
+ 21
+3.317
+ 31
+0.0
+  0
+LINE
+  5
+223
+330
+21D
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+10.0
+ 20
+3.317
+ 30
+0.0
+ 11
+10.0
+ 21
+-3.35
+ 31
+0.0
+  0
+LINE
+  5
+224
+330
+21D
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+30.0
+ 20
+-0.017
+ 30
+0.0
+ 11
+40.0
+ 21
+-0.017
+ 31
+0.0
+  0
+LINE
+  5
+225
+330
+21D
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-0.017
+ 30
+0.0
+ 11
+13.333
+ 21
+-0.017
+ 31
+0.0
+  0
+LINE
+  5
+226
+330
+21D
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+46.667
+ 20
+-1.683
+ 30
+0.0
+ 11
+46.667
+ 21
+1.65
+ 31
+0.0
+  0
+LINE
+  5
+227
+330
+21D
 100
 AcDbEntity
   8
@@ -15723,9 +16267,9 @@ AcDbLine
   0
 LINE
   5
-214
+228
 330
-209
+21D
 100
 AcDbEntity
   8
@@ -15753,9 +16297,9 @@ AcDbLine
   0
 LINE
   5
-215
+229
 330
-209
+21D
 100
 AcDbEntity
   8
@@ -15783,9 +16327,9 @@ AcDbLine
   0
 LINE
   5
-216
+22A
 330
-209
+21D
 100
 AcDbEntity
   8
@@ -15813,9 +16357,9 @@ AcDbLine
   0
 LINE
   5
-217
+22B
 330
-209
+21D
 100
 AcDbEntity
   8
@@ -15843,9 +16387,9 @@ AcDbLine
   0
 LINE
   5
-218
+22C
 330
-209
+21D
 100
 AcDbEntity
   8
@@ -15873,9 +16417,9 @@ AcDbLine
   0
 HATCH
   5
-219
+22D
 330
-209
+21D
 100
 AcDbEntity
   8
@@ -15937,9 +16481,9 @@ SOLID
   0
 POINT
   5
-21A
+22E
 330
-209
+21D
 100
 AcDbEntity
   8
@@ -15965,9 +16509,9 @@ w
   0
 ENDBLK
   5
-20B
+21F
 330
-209
+21D
 100
 AcDbEntity
   8
@@ -15977,9 +16521,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-21C
+230
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16003,9 +16547,9 @@ legend-surge-arrester
   0
 LINE
   5
-21E
+232
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16033,9 +16577,9 @@ AcDbLine
   0
 LINE
   5
-21F
+233
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16063,9 +16607,9 @@ AcDbLine
   0
 LINE
   5
-220
+234
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16093,9 +16637,9 @@ AcDbLine
   0
 LINE
   5
-221
+235
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16123,9 +16667,9 @@ AcDbLine
   0
 LINE
   5
-222
+236
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16153,9 +16697,9 @@ AcDbLine
   0
 LINE
   5
-223
+237
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16183,9 +16727,9 @@ AcDbLine
   0
 LINE
   5
-224
+238
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16213,9 +16757,9 @@ AcDbLine
   0
 LINE
   5
-225
+239
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16243,9 +16787,9 @@ AcDbLine
   0
 LINE
   5
-226
+23A
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16273,9 +16817,9 @@ AcDbLine
   0
 LINE
   5
-227
+23B
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16303,9 +16847,9 @@ AcDbLine
   0
 LINE
   5
-228
+23C
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16333,9 +16877,9 @@ AcDbLine
   0
 LINE
   5
-229
+23D
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16363,9 +16907,9 @@ AcDbLine
   0
 LINE
   5
-22A
+23E
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16393,9 +16937,9 @@ AcDbLine
   0
 HATCH
   5
-22B
+23F
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16457,9 +17001,9 @@ SOLID
   0
 POINT
   5
-22C
+240
 330
-21B
+22F
 100
 AcDbEntity
   8
@@ -16485,215 +17029,9 @@ w
   0
 ENDBLK
   5
-21D
-330
-21B
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-22E
-330
-22D
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-transformer-future
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-transformer-future
-  1
-
-  0
-LINE
-  5
-230
-330
-22D
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--18.212
- 30
-0.0
- 11
-0.0
- 21
--24.879
- 31
-0.0
-  0
-LINE
-  5
 231
 330
-22D
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
-24.85
- 30
-0.0
- 11
-0.0
- 21
-18.183
- 31
-0.0
-  0
-CIRCLE
-  5
-232
-330
-22D
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-0.0
- 20
--8.212
- 30
-0.0
- 40
-10.0
-  0
-CIRCLE
-  5
-233
-330
-22D
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-0.0
- 20
-8.183
- 30
-0.0
- 40
-10.0
-  0
-POINT
-  5
-234
-330
-22D
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
-24.867
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t1
-1000
-n
-  0
-POINT
-  5
-235
-330
-22D
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
--24.867
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t2
-1000
-s
-  0
-ENDBLK
-  5
 22F
-330
-22D
 100
 AcDbEntity
   8
@@ -16702,302 +17040,36 @@ AcDbEntity
 AcDbBlockEnd
   0
 BLOCK
-  5
-237
-330
-236
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-transformer
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-transformer
-  1
-
-  0
-LINE
-  5
-239
-330
-236
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
--18.212
- 30
-0.0
- 11
-0.0
- 21
--24.879
- 31
-0.0
-  0
-LINE
-  5
-23A
-330
-236
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-0.0
- 20
-24.85
- 30
-0.0
- 11
-0.0
- 21
-18.183
- 31
-0.0
-  0
-CIRCLE
-  5
-23B
-330
-236
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-0.0
- 20
--8.212
- 30
-0.0
- 40
-10.0
-  0
-CIRCLE
-  5
-23C
-330
-236
-100
-AcDbEntity
-  8
-0
-  6
-CONTINUOUS
- 62
-0
-370
--2
-100
-AcDbCircle
- 10
-0.0
- 20
-8.183
- 30
-0.0
- 40
-10.0
-  0
-POINT
-  5
-23D
-330
-236
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
-24.867
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t1
-1000
-n
-  0
-POINT
-  5
-23E
-330
-236
-100
-AcDbEntity
-  8
-0
- 62
-0
-370
--2
-100
-AcDbPoint
- 10
-0.0
- 20
--24.867
- 30
-0.0
-1001
-SLD_CONNECTION
-1000
-t2
-1000
-s
-  0
-ENDBLK
-  5
-238
-330
-236
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-240
-330
-23F
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-legend-voltage-transformer-future
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-legend-voltage-transformer-future
-  1
-
-  0
-LINE
   5
 242
 330
-23F
+241
 100
 AcDbEntity
   8
 0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
 100
-AcDbLine
+AcDbBlockBegin
+  2
+legend-transformer-future
+ 70
+0
  10
-16.012
+0.0
  20
--0.01
+0.0
  30
 0.0
- 11
-0.012
- 21
--0.01
- 31
-0.0
-  0
-LINE
-  5
-243
-330
-23F
-100
-AcDbEntity
-  8
-0
-  6
-SVG_DASH_3_7_2_7
- 62
-0
-370
--2
-100
-AcDbLine
- 10
-36.012
- 20
--0.01
- 30
-0.0
- 11
-28.012
- 21
--0.01
- 31
-0.0
+  3
+legend-transformer-future
+  1
+
   0
 LINE
   5
 244
 330
-23F
+241
 100
 AcDbEntity
   8
@@ -17011,15 +17083,15 @@ SVG_DASH_3_7_2_7
 100
 AcDbLine
  10
-16.012
+0.0
  20
-1.323
+-18.212
  30
 0.0
  11
-16.012
+0.0
  21
--1.344
+-24.879
  31
 0.0
   0
@@ -17027,7 +17099,479 @@ LINE
   5
 245
 330
-23F
+241
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+24.85
+ 30
+0.0
+ 11
+0.0
+ 21
+18.183
+ 31
+0.0
+  0
+CIRCLE
+  5
+246
+330
+241
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+0.0
+ 20
+-8.212
+ 30
+0.0
+ 40
+10.0
+  0
+CIRCLE
+  5
+247
+330
+241
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+0.0
+ 20
+8.183
+ 30
+0.0
+ 40
+10.0
+  0
+POINT
+  5
+248
+330
+241
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+24.867
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+249
+330
+241
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-24.867
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+243
+330
+241
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+24B
+330
+24A
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-transformer
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-transformer
+  1
+
+  0
+LINE
+  5
+24D
+330
+24A
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-18.212
+ 30
+0.0
+ 11
+0.0
+ 21
+-24.879
+ 31
+0.0
+  0
+LINE
+  5
+24E
+330
+24A
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+24.85
+ 30
+0.0
+ 11
+0.0
+ 21
+18.183
+ 31
+0.0
+  0
+CIRCLE
+  5
+24F
+330
+24A
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+0.0
+ 20
+-8.212
+ 30
+0.0
+ 40
+10.0
+  0
+CIRCLE
+  5
+250
+330
+24A
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+0.0
+ 20
+8.183
+ 30
+0.0
+ 40
+10.0
+  0
+POINT
+  5
+251
+330
+24A
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+24.867
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+252
+330
+24A
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-24.867
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+24C
+330
+24A
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+254
+330
+253
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-voltage-transformer-future
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-voltage-transformer-future
+  1
+
+  0
+LINE
+  5
+256
+330
+253
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+16.012
+ 20
+-0.01
+ 30
+0.0
+ 11
+0.012
+ 21
+-0.01
+ 31
+0.0
+  0
+LINE
+  5
+257
+330
+253
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+36.012
+ 20
+-0.01
+ 30
+0.0
+ 11
+28.012
+ 21
+-0.01
+ 31
+0.0
+  0
+LINE
+  5
+258
+330
+253
+100
+AcDbEntity
+  8
+0
+  6
+SVG_DASH_3_7_2_7
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+16.012
+ 20
+1.323
+ 30
+0.0
+ 11
+16.012
+ 21
+-1.344
+ 31
+0.0
+  0
+LINE
+  5
+259
+330
+253
 100
 AcDbEntity
   8
@@ -17055,9 +17599,9 @@ AcDbLine
   0
 LINE
   5
-246
+25A
 330
-23F
+253
 100
 AcDbEntity
   8
@@ -17085,9 +17629,9 @@ AcDbLine
   0
 LINE
   5
-247
+25B
 330
-23F
+253
 100
 AcDbEntity
   8
@@ -17115,9 +17659,9 @@ AcDbLine
   0
 LINE
   5
-248
+25C
 330
-23F
+253
 100
 AcDbEntity
   8
@@ -17145,9 +17689,9 @@ AcDbLine
   0
 CIRCLE
   5
-249
+25D
 330
-23F
+253
 100
 AcDbEntity
   8
@@ -17171,9 +17715,9 @@ AcDbCircle
   0
 CIRCLE
   5
-24A
+25E
 330
-23F
+253
 100
 AcDbEntity
   8
@@ -17197,9 +17741,9 @@ AcDbCircle
   0
 LINE
   5
-24B
+25F
 330
-23F
+253
 100
 AcDbEntity
   8
@@ -17227,9 +17771,9 @@ AcDbLine
   0
 POINT
   5
-24C
+260
 330
-23F
+253
 100
 AcDbEntity
   8
@@ -17255,9 +17799,9 @@ w
   0
 ENDBLK
   5
-241
+255
 330
-23F
+253
 100
 AcDbEntity
   8
@@ -17267,9 +17811,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-24E
+262
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17293,9 +17837,9 @@ legend-voltage-transformer
   0
 LINE
   5
-250
+264
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17323,9 +17867,9 @@ AcDbLine
   0
 LINE
   5
-251
+265
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17353,9 +17897,9 @@ AcDbLine
   0
 LINE
   5
-252
+266
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17383,9 +17927,9 @@ AcDbLine
   0
 LINE
   5
-253
+267
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17413,9 +17957,9 @@ AcDbLine
   0
 LINE
   5
-254
+268
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17443,9 +17987,9 @@ AcDbLine
   0
 LINE
   5
-255
+269
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17473,9 +18017,9 @@ AcDbLine
   0
 LINE
   5
-256
+26A
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17503,9 +18047,9 @@ AcDbLine
   0
 CIRCLE
   5
-257
+26B
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17529,9 +18073,9 @@ AcDbCircle
   0
 CIRCLE
   5
-258
+26C
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17555,9 +18099,9 @@ AcDbCircle
   0
 LINE
   5
-259
+26D
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17585,9 +18129,9 @@ AcDbLine
   0
 POINT
   5
-25A
+26E
 330
-24D
+261
 100
 AcDbEntity
   8
@@ -17613,9 +18157,403 @@ w
   0
 ENDBLK
   5
-24F
+263
 330
-24D
+261
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+270
+330
+26F
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+legend-withdrawable-circuit-breaker
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+legend-withdrawable-circuit-breaker
+  1
+
+  0
+LINE
+  5
+272
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+ 11
+0.0
+ 21
+8.0
+ 31
+0.0
+  0
+LINE
+  5
+273
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-7.0
+ 20
+8.0
+ 30
+0.0
+ 11
+7.0
+ 21
+8.0
+ 31
+0.0
+  0
+LINE
+  5
+274
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.0
+ 20
+8.0
+ 30
+0.0
+ 11
+7.0
+ 21
+-8.0
+ 31
+0.0
+  0
+LINE
+  5
+275
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.0
+ 20
+-8.0
+ 30
+0.0
+ 11
+-7.0
+ 21
+-8.0
+ 31
+0.0
+  0
+LINE
+  5
+276
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-7.0
+ 20
+-8.0
+ 30
+0.0
+ 11
+-7.0
+ 21
+8.0
+ 31
+0.0
+  0
+LINE
+  5
+277
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-8.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-20.0
+ 31
+0.0
+  0
+LINE
+  5
+278
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-10.0
+ 20
+11.0
+ 30
+0.0
+ 11
+-7.0
+ 21
+11.0
+ 31
+0.0
+  0
+LINE
+  5
+279
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.0
+ 20
+11.0
+ 30
+0.0
+ 11
+10.0
+ 21
+11.0
+ 31
+0.0
+  0
+LINE
+  5
+27A
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-10.0
+ 20
+-11.0
+ 30
+0.0
+ 11
+-7.0
+ 21
+-11.0
+ 31
+0.0
+  0
+LINE
+  5
+27B
+330
+26F
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.0
+ 20
+-11.0
+ 30
+0.0
+ 11
+10.0
+ 21
+-11.0
+ 31
+0.0
+  0
+POINT
+  5
+27C
+330
+26F
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+27D
+330
+26F
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+271
+330
+26F
 100
 AcDbEntity
   8
@@ -18619,7 +19557,7 @@ CREATED_BY_EZDXF
   3
 WRITTEN_BY_EZDXF
 350
-25D
+280
   0
 DICTIONARYVAR
   5
@@ -18635,7 +19573,7 @@ DictionaryVariables
   0
 DICTIONARYVAR
   5
-25D
+280
 330
 2D
 100

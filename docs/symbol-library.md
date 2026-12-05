@@ -70,6 +70,11 @@ The set loader reads the compiled DXF and validates its named connection
 points against that set's source JSON. If the DXF is stale, regenerate it
 before drawing.
 
+The legend also contains three original, clearly marked DRAFT symbols added
+for the bay-template previews: `legend-withdrawable-circuit-breaker`,
+`legend-fuse`, and `legend-isolating-link`. They are separate from the ordinary
+circuit breaker and disconnector symbols and are not engineer-approved.
+
 ## DXF styling
 
 All block entities, including named connection-point `POINT`s, use layer `0`,

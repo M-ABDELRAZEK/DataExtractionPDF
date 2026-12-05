@@ -1,0 +1,1019 @@
+"""Load, resolve, and preview data-driven draft bay templates."""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+import re
+import sys
+from typing import Any
+
+import ezdxf
+
+from cad.station_model import StationModelError, validate_station_model
+from cad.symbol_library import (
+    BlockConnectionPoint,
+    connection_points_from_block,
+    load_symbol_library,
+)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+TEMPLATE_SETS_DIR = PROJECT_ROOT / "assets" / "bay_templates" / "sets"
+TRANSFORMER_TEMPLATES_DIR = PROJECT_ROOT / "assets" / "bay_templates" / "transformers"
+PREVIEW_DIR = PROJECT_ROOT / "assets" / "bay_templates" / "previews"
+TEMPLATE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+PRESENCE_VALUES = frozenset({"present", "absent", "TBD"})
+_EPSILON = 1e-8
+
+
+class BayTemplateError(ValueError):
+    """Template, profile, or drawing-readiness error with a field path."""
+
+
+@dataclass(frozen=True)
+class ResolvedTemplate:
+    template_set: str
+    template: dict[str, Any]
+    values: dict[str, dict[str, Any]]
+    draft: bool
+    tbd_items: tuple[str, ...]
+    tbd_presence_items: tuple[str, ...]
+
+
+def _read_json(path: Path, label: str) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise BayTemplateError(
+            f"{path}:{exc.lineno}:{exc.colno}: invalid {label} JSON: {exc.msg}"
+        ) from exc
+    except (OSError, UnicodeError) as exc:
+        raise BayTemplateError(f"{path}: could not read {label}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise BayTemplateError(f"{path}: expected a {label} JSON object")
+    return value
+
+
+def load_template_set(name: str) -> dict[str, Any]:
+    """Load a named, editable template set from the assets directory."""
+    if not isinstance(name, str) or not TEMPLATE_NAME_RE.fullmatch(name):
+        raise BayTemplateError(f"Invalid template-set name: {name!r}")
+    path = TEMPLATE_SETS_DIR / f"{name}.json"
+    data = _read_json(path, "template set")
+    if isinstance(data.get("schema_version"), bool) or data.get("schema_version") != 1:
+        raise BayTemplateError(f"{path}.schema_version: expected 1")
+    if data.get("template_set") != name:
+        raise BayTemplateError(
+            f"{path}.template_set: expected the file name {name!r}"
+        )
+    if data.get("status") != "draft":
+        raise BayTemplateError(f"{path}.status: draft template sets must be marked 'draft'")
+    templates = data.get("templates")
+    if not isinstance(templates, list) or not templates:
+        raise BayTemplateError(f"{path}.templates: expected a non-empty array")
+    seen: set[str] = set()
+    for index, template in enumerate(templates):
+        template_path = f"{path}.templates[{index}]"
+        if not isinstance(template, dict):
+            raise BayTemplateError(f"{template_path}: expected an object")
+        template_id = template.get("id")
+        if not isinstance(template_id, str) or not TEMPLATE_NAME_RE.fullmatch(template_id):
+            raise BayTemplateError(f"{template_path}.id: invalid template ID")
+        if template_id in seen:
+            raise BayTemplateError(f"{template_path}.id: duplicate template ID {template_id!r}")
+        seen.add(template_id)
+        if template.get("entity_type") not in {"bay", "section_link"}:
+            raise BayTemplateError(
+                f"{template_path}.entity_type: expected 'bay' or 'section_link'"
+            )
+        if not isinstance(template.get("path"), list) or not template["path"]:
+            raise BayTemplateError(f"{template_path}.path: expected a non-empty array")
+        if not isinstance(template.get("slots", {}), dict):
+            raise BayTemplateError(f"{template_path}.slots: expected an object")
+        for slot_id, slot in template.get("slots", {}).items():
+            if not isinstance(slot_id, str) or not slot_id.strip():
+                raise BayTemplateError(f"{template_path}.slots: slot names must be non-empty")
+            if not isinstance(slot, dict) or slot.get("kind") not in {
+                "presence",
+                "parameter",
+            }:
+                raise BayTemplateError(
+                    f"{template_path}.slots.{slot_id}: expected presence or parameter slot"
+                )
+            if not isinstance(slot.get("required"), bool):
+                raise BayTemplateError(
+                    f"{template_path}.slots.{slot_id}.required: expected a boolean"
+                )
+            if "default" not in slot:
+                raise BayTemplateError(
+                    f"{template_path}.slots.{slot_id}.default: required field is missing"
+                )
+            if slot["kind"] == "presence" and (
+                not isinstance(slot["default"], str)
+                or slot["default"] not in PRESENCE_VALUES
+            ):
+                raise BayTemplateError(
+                    f"{template_path}.slots.{slot_id}.default: expected present, absent, or TBD"
+                )
+    return data
+
+
+def load_transformer_template(template_id: str) -> dict[str, Any]:
+    """Load a separate transformer template, not a transformer-bay template."""
+    if not isinstance(template_id, str) or not TEMPLATE_NAME_RE.fullmatch(template_id):
+        raise BayTemplateError(f"Invalid transformer template ID: {template_id!r}")
+    stem = template_id.rsplit(".", 1)[-1]
+    path = TRANSFORMER_TEMPLATES_DIR / f"{stem.replace('_', '-')}-draft.json"
+    data = _read_json(path, "transformer template")
+    if data.get("template_id") != template_id or data.get("entity_type") != "transformer":
+        raise BayTemplateError(f"{path}: template ID or entity type does not match")
+    terminal_map = data.get("terminal_map")
+    if not isinstance(terminal_map, dict) or set(terminal_map) != {"hv", "lv"}:
+        raise BayTemplateError(f"{path}.terminal_map: explicit hv and lv mappings are required")
+    return data
+
+
+def _validate_profile_record(record: Any, path: str) -> dict[str, Any]:
+    if not isinstance(record, dict):
+        raise BayTemplateError(f"{path}: expected a value record")
+    if set(record) != {"value", "source", "status"}:
+        raise BayTemplateError(f"{path}: expected exactly value, source, and status")
+    value = record["value"]
+    if value is not None and not isinstance(value, (str, int, float, bool)):
+        raise BayTemplateError(f"{path}.value: expected a scalar value or null (TBD)")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise BayTemplateError(f"{path}.value: expected a finite number")
+    status = record["status"]
+    if not isinstance(status, str) or status not in {"confirmed", "unconfirmed"}:
+        raise BayTemplateError(f"{path}.status: expected confirmed or unconfirmed")
+    source = record["source"]
+    if not isinstance(source, dict):
+        raise BayTemplateError(f"{path}.source: expected an object")
+    if source.get("kind") == "manual" and set(source) == {"kind"}:
+        pass
+    elif (
+        source.get("kind") == "pts"
+        and set(source) == {"kind", "page", "quoted_text"}
+        and isinstance(source.get("page"), int)
+        and not isinstance(source.get("page"), bool)
+        and source["page"] > 0
+        and isinstance(source.get("quoted_text"), str)
+        and source["quoted_text"].strip()
+    ):
+        pass
+    else:
+        raise BayTemplateError(
+            f"{path}.source: expected {{kind: manual}} or "
+            "{kind: pts, page: positive integer, quoted_text: non-empty text}"
+        )
+    if (
+        status == "confirmed"
+        and (value is None or (isinstance(value, str) and value.strip().casefold() == "tbd"))
+    ):
+        raise BayTemplateError(f"{path}.status: a TBD value cannot be confirmed")
+    return record
+
+
+def validate_project_profile(profile: Any) -> dict[str, Any]:
+    """Validate the project profile and its evidence/status envelopes."""
+    if not isinstance(profile, dict):
+        raise BayTemplateError("$.profile: expected an object")
+    if isinstance(profile.get("schema_version"), bool) or profile.get("schema_version") != 1:
+        raise BayTemplateError("$.profile.schema_version: expected 1")
+    if set(profile) - {"schema_version", "name", "values"}:
+        extra = sorted(set(profile) - {"schema_version", "name", "values"})
+        raise BayTemplateError(f"$.profile.{extra[0]}: unknown field")
+    name = profile.get("name")
+    if name is not None and not isinstance(name, str):
+        raise BayTemplateError("$.profile.name: expected a string or null")
+    values = profile.get("values", {})
+    if not isinstance(values, dict):
+        raise BayTemplateError("$.profile.values: expected an object")
+    for set_name, template_map in values.items():
+        if not isinstance(set_name, str) or not TEMPLATE_NAME_RE.fullmatch(set_name):
+            raise BayTemplateError("$.profile.values: invalid template-set key")
+        if not isinstance(template_map, dict):
+            raise BayTemplateError(f"$.profile.values.{set_name}: expected an object")
+        for template_id, slots in template_map.items():
+            if not isinstance(template_id, str) or not TEMPLATE_NAME_RE.fullmatch(template_id):
+                raise BayTemplateError(
+                    f"$.profile.values.{set_name}: invalid template ID key"
+                )
+            if not isinstance(slots, dict):
+                raise BayTemplateError(
+                    f"$.profile.values.{set_name}.{template_id}: expected an object"
+                )
+            for slot_id, record in slots.items():
+                if not isinstance(slot_id, str) or not slot_id.strip():
+                    raise BayTemplateError(
+                        f"$.profile.values.{set_name}.{template_id}: invalid slot key"
+                    )
+                _validate_profile_record(
+                    record, f"$.profile.values.{set_name}.{template_id}.{slot_id}"
+                )
+    return profile
+
+
+def load_project_profile(path: str | Path) -> dict[str, Any]:
+    """Read a project profile JSON file."""
+    profile_path = Path(path)
+    return validate_project_profile(_read_json(profile_path, "project profile"))
+
+
+def project_profile_path(model: dict[str, Any], station_model_path: str | Path) -> Path:
+    """Resolve the model's profile path relative to the station JSON."""
+    relative = model.get("project_profile")
+    if not isinstance(relative, str) or not relative.strip():
+        raise BayTemplateError("$.project_profile: required for drawing; value is TBD")
+    path = Path(relative)
+    if path.is_absolute():
+        raise BayTemplateError("$.project_profile: expected a path relative to station_model.json")
+    return Path(station_model_path).resolve().parent / path
+
+
+def _profile_slots(
+    profile: dict[str, Any], template_set: str, template_id: str
+) -> dict[str, Any]:
+    values = profile.get("values", {})
+    sets = values.get(template_set, {})
+    if not isinstance(sets, dict):
+        raise BayTemplateError(f"$.profile.values.{template_set}: expected an object")
+    slots = sets.get(template_id, {})
+    if not isinstance(slots, dict):
+        raise BayTemplateError(
+            f"$.profile.values.{template_set}.{template_id}: expected an object"
+        )
+    return slots
+
+
+def resolve_template(
+    template_set_name: str,
+    template: dict[str, Any],
+    profile: dict[str, Any],
+    *,
+    bay_overrides: dict[str, Any] | None = None,
+    allow_required_tbd: bool = False,
+) -> ResolvedTemplate:
+    """Resolve slot values with bay override > profile > template default."""
+    validate_project_profile(profile)
+    template_id = template["id"]
+    overrides = bay_overrides or {}
+    if not isinstance(overrides, dict):
+        raise BayTemplateError(f"{template_id}.overrides: expected an object")
+    slots = template.get("slots", {})
+    unknown_overrides = overrides.keys() - slots.keys()
+    if unknown_overrides:
+        slot = sorted(unknown_overrides)[0]
+        raise BayTemplateError(f"{template_id}.overrides.{slot}: unknown template slot")
+    profile_slots = _profile_slots(profile, template_set_name, template_id)
+    unknown_profile = profile_slots.keys() - slots.keys()
+    if unknown_profile:
+        slot = sorted(unknown_profile)[0]
+        raise BayTemplateError(
+            f"$.profile.values.{template_set_name}.{template_id}.{slot}: unknown template slot"
+        )
+
+    resolved: dict[str, dict[str, Any]] = {}
+    tbd_items: list[str] = []
+    tbd_presence_items: list[str] = []
+    draft = template.get("status", "draft") != "approved"
+    for slot_id, definition in slots.items():
+        if slot_id in overrides:
+            value_record = _validate_profile_record(
+                overrides[slot_id], f"{template_id}.overrides.{slot_id}"
+            )
+            origin = "bay_override"
+        elif slot_id in profile_slots:
+            value_record = _validate_profile_record(
+                profile_slots[slot_id],
+                f"$.profile.values.{template_set_name}.{template_id}.{slot_id}",
+            )
+            origin = "project_profile"
+        else:
+            default_value = definition["default"]
+            value_record = {
+                "value": default_value,
+                "source": {"kind": "template_default"},
+                "status": "unconfirmed" if default_value == "TBD" else "confirmed",
+            }
+            origin = "template_default"
+        value = value_record["value"]
+        if definition["kind"] == "presence" and (
+            not isinstance(value, str) or value not in PRESENCE_VALUES
+        ):
+            raise BayTemplateError(
+                f"{template_id}.{slot_id}: presence value must be present, absent, or TBD"
+            )
+        is_tbd = value is None or (
+            isinstance(value, str) and value.strip().casefold() == "tbd"
+        )
+        if is_tbd:
+            tbd_items.append(slot_id)
+            if definition["kind"] == "presence":
+                tbd_presence_items.append(slot_id)
+            if definition["required"] and not allow_required_tbd:
+                raise BayTemplateError(
+                    f"{template_id}.{slot_id}: required value is TBD; drawing is blocked"
+                )
+        if value_record["status"] == "unconfirmed":
+            draft = True
+        resolved[slot_id] = {
+            "value": value,
+            "source": value_record["source"],
+            "status": value_record["status"],
+            "origin": origin,
+        }
+    return ResolvedTemplate(
+        template_set_name,
+        template,
+        resolved,
+        draft or bool(tbd_items),
+        tuple(tbd_items),
+        tuple(tbd_presence_items),
+    )
+
+
+def _selected_template_set(model: dict[str, Any], level: dict[str, Any]) -> str:
+    selected = level.get("template_set") or model.get("template_set")
+    if not isinstance(selected, str) or not selected.strip():
+        level_id = level.get("id", "?")
+        raise BayTemplateError(
+            f"$.voltage_levels[{level_id}].template_set: TBD; set a station or "
+            "voltage-level template_set before drawing"
+        )
+    return selected
+
+
+def _check_arrangement(level: dict[str, Any]) -> None:
+    arrangement = level.get("arrangement")
+    level_id = level.get("id", "?")
+    if arrangement is None:
+        raise BayTemplateError(
+            f"$.voltage_levels[{level_id}].arrangement: TBD; drawing requires an "
+            "explicit single_busbar, double_busbar, or multiple_busbar value"
+        )
+    if arrangement not in {"single_busbar", "double_busbar", "multiple_busbar"}:
+        raise BayTemplateError(
+            f"$.voltage_levels[{level_id}].arrangement: unsupported arrangement "
+            f"{arrangement!r}"
+        )
+    count = len(level.get("busbars", []))
+    expected = {"single_busbar": 1, "double_busbar": 2}.get(arrangement)
+    if expected is not None and count != expected:
+        raise BayTemplateError(
+            f"$.voltage_levels[{level_id}].arrangement: {arrangement} requires "
+            f"{expected} busbar(s), found {count}"
+        )
+    if arrangement == "multiple_busbar" and count < 3:
+        raise BayTemplateError(
+            f"$.voltage_levels[{level_id}].arrangement: multiple_busbar requires "
+            f"at least three busbars, found {count}"
+        )
+
+
+def _find_template(template_set: dict[str, Any], template_id: str) -> dict[str, Any]:
+    for template in template_set["templates"]:
+        if template["id"] == template_id:
+            return template
+    raise BayTemplateError(
+        f"Template {template_id!r} is not defined in template set "
+        f"{template_set['template_set']!r}"
+    )
+
+
+def _check_connection_mode(template: dict[str, Any], count: int, path: str) -> None:
+    mode = template["connection_mode"]
+    expected = {
+        "single_bus_connection": 1,
+        "two_bus_connections": 2,
+        "section_endpoints": 2,
+    }.get(mode)
+    if mode == "selector_bank":
+        if count < 1:
+            raise BayTemplateError(f"{path}.bus_connections: selector bank requires an explicit connection")
+    elif expected is not None and count != expected:
+        raise BayTemplateError(
+            f"{path}: template {template['id']!r} requires {expected} connection(s), "
+            f"found {count}"
+        )
+    elif mode not in {
+        "selector_bank",
+        "single_bus_connection",
+        "two_bus_connections",
+        "section_endpoints",
+    }:
+        raise BayTemplateError(f"{path}: unsupported connection mode {mode!r}")
+
+
+def resolve_station_templates(
+    model: dict[str, Any],
+    station_model_path: str | Path,
+) -> list[ResolvedTemplate]:
+    """Validate drawing selections and resolve every selected bay/link template."""
+    try:
+        validate_station_model(model)
+    except StationModelError as exc:
+        raise BayTemplateError(str(exc)) from exc
+    if not model.get("template_set"):
+        raise BayTemplateError("$.template_set: TBD; required for drawing")
+    profile = load_project_profile(project_profile_path(model, station_model_path))
+    results: list[ResolvedTemplate] = []
+    set_cache: dict[str, dict[str, Any]] = {}
+    for level_index, level in enumerate(model.get("voltage_levels", [])):
+        _check_arrangement(level)
+        set_name = _selected_template_set(model, level)
+        if set_name not in set_cache:
+            set_cache[set_name] = load_template_set(set_name)
+        template_set = set_cache[set_name]
+        for bay_index, bay in enumerate(level.get("bays", [])):
+            path = f"$.voltage_levels[{level_index}].bays[{bay_index}]"
+            bay_type = bay.get("type")
+            if bay_type in {"statcom", "station_service"}:
+                raise BayTemplateError(
+                    f"{path}.type: no approved template for {bay_type!r}"
+                )
+            template_id = bay.get("template_id")
+            if not isinstance(template_id, str) or not template_id.strip():
+                raise BayTemplateError(f"{path}.template_id: TBD; required for drawing")
+            template = _find_template(template_set, template_id)
+            if template.get("entity_type") != "bay" or template.get("bay_type") != bay_type:
+                raise BayTemplateError(
+                    f"{path}.template_id: {template_id!r} does not match bay type {bay_type!r}"
+                )
+            medium = bay.get("medium")
+            expected_medium = template.get("medium")
+            if expected_medium is not None:
+                if medium in {"TBD", None}:
+                    raise BayTemplateError(
+                        f"{path}.medium: TBD; confirm {expected_medium!r} or select "
+                        "the matching line template"
+                    )
+                if medium != expected_medium:
+                    raise BayTemplateError(
+                        f"{path}.medium: {medium!r} conflicts with template "
+                        f"{template_id!r} ({expected_medium!r})"
+                    )
+            _check_connection_mode(template, len(bay.get("bus_connections", [])), path)
+            results.append(
+                resolve_template(
+                    set_name,
+                    template,
+                    profile,
+                    bay_overrides=bay.get("overrides"),
+                )
+            )
+        for link_index, link in enumerate(level.get("section_links", [])):
+            path = f"$.voltage_levels[{level_index}].section_links[{link_index}]"
+            template_id = link.get("template_id")
+            if not isinstance(template_id, str) or not template_id.strip():
+                raise BayTemplateError(f"{path}.template_id: TBD; required for drawing")
+            template = _find_template(template_set, template_id)
+            if (
+                template.get("entity_type") != "section_link"
+                or template.get("section_link_type") != link.get("type")
+            ):
+                raise BayTemplateError(
+                    f"{path}.template_id: {template_id!r} does not match section-link "
+                    f"type {link.get('type')!r}"
+                )
+            _check_connection_mode(template, 2, path)
+            results.append(resolve_template(set_name, template, profile))
+
+    levels_by_id = {level["id"]: level for level in model.get("voltage_levels", [])}
+    for transformer_index, transformer in enumerate(model.get("transformers", [])):
+        path = f"$.transformers[{transformer_index}]"
+        hv_level = levels_by_id[transformer["hv"]["voltage_level_id"]]
+        lv_level = levels_by_id[transformer["lv"]["voltage_level_id"]]
+        hv_set_name = _selected_template_set(model, hv_level)
+        lv_set_name = _selected_template_set(model, lv_level)
+        for selected_set in (hv_set_name, lv_set_name):
+            if selected_set not in set_cache:
+                set_cache[selected_set] = load_template_set(selected_set)
+        hv_template_id = set_cache[hv_set_name].get("transformer_template_id")
+        lv_template_id = set_cache[lv_set_name].get("transformer_template_id")
+        if not hv_template_id or hv_template_id != lv_template_id:
+            raise BayTemplateError(
+                f"{path}: HV and outgoing voltage-level template sets must select "
+                "the same separate transformer template"
+            )
+        load_transformer_template(hv_template_id)
+    return results
+
+
+def _connection_map(
+    library: ezdxf.EzDxf, symbol: str
+) -> dict[str, BlockConnectionPoint]:
+    points = connection_points_from_block(library, symbol)
+    return {point.name: point for point in points}
+
+
+def _rotated(point: BlockConnectionPoint, rotation: float) -> tuple[float, float]:
+    angle = math.radians(rotation)
+    return (
+        point.x_mm * math.cos(angle) - point.y_mm * math.sin(angle),
+        point.x_mm * math.sin(angle) + point.y_mm * math.cos(angle),
+    )
+
+
+def _world_point(
+    insert: tuple[float, float], point: BlockConnectionPoint, rotation: float
+) -> tuple[float, float]:
+    x, y = _rotated(point, rotation)
+    return insert[0] + x, insert[1] + y
+
+
+def _add_wire(
+    space: Any,
+    start: tuple[float, float],
+    end: tuple[float, float],
+    layer: str,
+) -> None:
+    if math.dist(start, end) > _EPSILON:
+        space.add_line(start, end, dxfattribs={"layer": layer})
+
+
+def _place_series_block(
+    space: Any,
+    library: ezdxf.EzDxf,
+    symbol: str,
+    inner_terminal: str,
+    outer_terminal: str,
+    current: tuple[float, float],
+    *,
+    rotation: float = 0.0,
+    layer: str = "SLD_DEVICES",
+) -> tuple[float, float]:
+    points = _connection_map(library, symbol)
+    for terminal in (inner_terminal, outer_terminal):
+        if terminal not in points:
+            raise BayTemplateError(
+                f"Symbol {symbol!r} is missing named connection point {terminal!r}"
+            )
+    inner = _rotated(points[inner_terminal], rotation)
+    insert = (current[0] - inner[0], current[1] - inner[1])
+    inner_world = _world_point(insert, points[inner_terminal], rotation)
+    outer_world = _world_point(insert, points[outer_terminal], rotation)
+    _add_wire(space, current, inner_world, "SLD_WIRES")
+    space.add_blockref(
+        symbol,
+        insert,
+        dxfattribs={"layer": layer, "rotation": rotation},
+    )
+    return outer_world
+
+
+def _place_single_terminal_block(
+    space: Any,
+    library: ezdxf.EzDxf,
+    symbol: str,
+    terminal: str,
+    current: tuple[float, float],
+    direction: tuple[float, float],
+    *,
+    rotation: float = 0.0,
+) -> tuple[float, float]:
+    points = _connection_map(library, symbol)
+    if terminal not in points:
+        raise BayTemplateError(
+            f"Symbol {symbol!r} is missing named connection point {terminal!r}"
+        )
+    endpoint = (
+        current[0] + direction[0] * 35.0,
+        current[1] + direction[1] * 35.0,
+    )
+    insert = (
+        endpoint[0] - _rotated(points[terminal], rotation)[0],
+        endpoint[1] - _rotated(points[terminal], rotation)[1],
+    )
+    _add_wire(space, current, endpoint, "SLD_WIRES")
+    space.add_blockref(
+        symbol,
+        insert,
+        dxfattribs={"layer": "SLD_DEVICES", "rotation": rotation},
+    )
+    return endpoint
+
+
+def _add_tbd_marker(
+    space: Any,
+    center: tuple[float, float],
+    *,
+    width: float = 28.0,
+    height: float = 18.0,
+) -> None:
+    x, y = center
+    space.add_lwpolyline(
+        [
+            (x - width / 2, y - height / 2),
+            (x + width / 2, y - height / 2),
+            (x + width / 2, y + height / 2),
+            (x - width / 2, y + height / 2),
+            (x - width / 2, y - height / 2),
+        ],
+        dxfattribs={"layer": "SLD_TBD"},
+    )
+    space.add_text(
+        "TBD",
+        dxfattribs={"layer": "SLD_TBD", "height": 5.0, "insert": (x + width / 2 + 3, y - 2)},
+    )
+
+
+def _slot_value(resolved: ResolvedTemplate, slot_id: str | None) -> str:
+    if slot_id is None:
+        return "present"
+    slot = resolved.values.get(slot_id)
+    if slot is None:
+        raise BayTemplateError(
+            f"{resolved.template['id']}.{slot_id}: referenced slot is not declared"
+        )
+    value = slot["value"]
+    return "TBD" if value is None else str(value)
+
+
+def _slot_kind(resolved: ResolvedTemplate, slot_id: str | None) -> str | None:
+    if slot_id is None:
+        return None
+    definition = resolved.template.get("slots", {}).get(slot_id)
+    if definition is None:
+        raise BayTemplateError(
+            f"{resolved.template['id']}.{slot_id}: referenced slot is not declared"
+        )
+    return definition["kind"]
+
+
+def _draw_branch(
+    space: Any,
+    library: ezdxf.EzDxf,
+    branch: dict[str, Any],
+    node: tuple[float, float],
+    resolved: ResolvedTemplate,
+    tbd_markers: list[str],
+) -> None:
+    state = _slot_value(resolved, branch.get("slot"))
+    if branch.get("slot") is not None and _slot_kind(
+        resolved, branch.get("slot")
+    ) != "presence":
+        raise BayTemplateError(
+            f"{resolved.template['id']}.{branch['slot']}: branch slot must be a presence slot"
+        )
+    if state == "absent":
+        return
+    side = branch.get("side", "right")
+    sign = -1.0 if side == "left" else 1.0
+    if state == "TBD":
+        center = (node[0] + sign * 55.0, node[1])
+        _add_wire(space, node, center, "SLD_WIRES")
+        _add_tbd_marker(space, center)
+        tbd_markers.append(branch["id"])
+        return
+    devices = branch.get("devices")
+    if devices is None:
+        endpoint = _place_single_terminal_block(
+            space,
+            library,
+            branch["symbol"],
+            branch["terminal"],
+            node,
+            (sign, 0.0),
+            rotation=90.0 if sign > 0 else -90.0,
+        )
+        return
+    current = node
+    for index, device in enumerate(devices):
+        rotation = 90.0 if sign > 0 else -90.0
+        if "terminal" in device:
+            endpoint = _place_single_terminal_block(
+                space,
+                library,
+                device["symbol"],
+                device["terminal"],
+                current,
+                (sign, 0.0),
+                rotation=rotation,
+            )
+            if index < len(devices) - 1:
+                raise BayTemplateError(
+                    f"{resolved.template['id']}.{branch['id']}: one-terminal branch device "
+                    "must be last"
+                )
+            current = endpoint
+        else:
+            desired_input = (current[0] + sign * 30.0, current[1])
+            current = _place_series_block(
+                space,
+                library,
+                device["symbol"],
+                device["inner_terminal"],
+                device["outer_terminal"],
+                desired_input,
+                rotation=rotation,
+            )
+            _add_wire(
+                space,
+                (desired_input[0] - sign * 30.0, desired_input[1]),
+                desired_input,
+                "SLD_WIRES",
+            )
+
+
+def _draw_path_device(
+    space: Any,
+    library: ezdxf.EzDxf,
+    item: dict[str, Any],
+    current: tuple[float, float],
+    resolved: ResolvedTemplate,
+    tbd_markers: list[str],
+) -> tuple[float, float]:
+    if "slot" in item:
+        state = _slot_value(resolved, item["slot"])
+        if _slot_kind(resolved, item["slot"]) != "presence":
+            raise BayTemplateError(
+                f"{resolved.template['id']}.{item['slot']}: device slot must be a presence slot"
+            )
+        if state == "absent":
+            return current
+        if state == "TBD":
+            endpoint = (current[0], current[1] - 34.0)
+            _add_wire(space, current, endpoint, "SLD_WIRES")
+            _add_tbd_marker(
+                space,
+                ((current[0] + endpoint[0]) / 2, (current[1] + endpoint[1]) / 2),
+            )
+            tbd_markers.append(item["id"])
+            return endpoint
+    if "terminal" in item:
+        return _place_single_terminal_block(
+            space,
+            library,
+            item["symbol"],
+            item["terminal"],
+            current,
+            (0.0, -1.0),
+        )
+    return _place_series_block(
+        space,
+        library,
+        item["symbol"],
+        item["inner_terminal"],
+        item["outer_terminal"],
+        current,
+    )
+
+
+def _add_template_layers(doc: ezdxf.EzDxf) -> None:
+    doc.header["$INSUNITS"] = 4
+    for name, color in (
+        ("SLD_DEVICES", 7),
+        ("SLD_WIRES", 4),
+        ("SLD_TEXT", 7),
+        ("SLD_TBD", 1),
+    ):
+        if name not in doc.layers:
+            doc.layers.new(name, dxfattribs={"color": color, "lineweight": 25})
+
+
+def render_template_preview(
+    template_set_name: str,
+    template: dict[str, Any],
+    library: ezdxf.EzDxf,
+    *,
+    profile: dict[str, Any] | None = None,
+) -> ezdxf.EzDxf:
+    """Render one illustrative template with connected symbol blocks and wires."""
+    resolved = resolve_template(
+        template_set_name,
+        template,
+        profile or {"schema_version": 1, "values": {}},
+        allow_required_tbd=True,
+    )
+    doc = ezdxf.new("R2018")
+    _add_template_layers(doc)
+    space = doc.modelspace()
+    tbd_markers: list[str] = []
+    current = (0.0, 130.0)
+    connection_mode = template.get("connection_mode")
+    selector = template.get("selector")
+    bus_connection = current
+    if selector:
+        selector_current = _place_series_block(
+            space,
+            library,
+            selector["symbol"],
+            selector["inner_terminal"],
+            selector["outer_terminal"],
+            current,
+        )
+        _draw_branch(
+            space,
+            library,
+            selector["earthing_branch"],
+            selector_current,
+            resolved,
+            tbd_markers,
+        )
+        current = selector_current
+        space.add_text(
+            "ONE SELECTOR SHOWN; REPEAT PER DECLARED BUS CONNECTION",
+            dxfattribs={"layer": "SLD_TEXT", "height": 4.0, "insert": (45.0, 105.0)},
+        )
+
+    if connection_mode == "selector_bank" or connection_mode in {
+        "single_bus_connection",
+        "two_bus_connections",
+        "section_endpoints",
+    }:
+        _add_wire(space, (0.0, 155.0), bus_connection, "SLD_WIRES")
+        start_label = (
+            "BUS CONNECTION"
+            if connection_mode != "section_endpoints"
+            else "SECTION FROM"
+        )
+    else:
+        start_label = "CONNECTION"
+    if template.get("busbar_branches"):
+        for branch in template["busbar_branches"]:
+            _draw_branch(space, library, branch, current, resolved, tbd_markers)
+    space.add_text(
+        start_label,
+        dxfattribs={"layer": "SLD_TEXT", "height": 5.0, "insert": (12.0, 154.0)},
+    )
+
+    terminal_end = False
+    for item in template["path"]:
+        if item.get("kind") == "tap":
+            tap_node = (current[0], current[1] - 30.0)
+            _add_wire(space, current, tap_node, "SLD_WIRES")
+            current = tap_node
+            for branch in item.get("branches", []):
+                _draw_branch(space, library, branch, current, resolved, tbd_markers)
+        elif item.get("kind") == "device":
+            current = _draw_path_device(
+                space, library, item, current, resolved, tbd_markers
+            )
+            if "terminal" in item:
+                terminal_end = True
+        else:
+            raise BayTemplateError(
+                f"{template_set_name}.{template['id']}: unsupported path item "
+                f"{item.get('kind')!r}"
+            )
+
+    if not terminal_end:
+        end_point = (current[0], current[1] - 35.0)
+        _add_wire(space, current, end_point, "SLD_WIRES")
+        end_label = (
+            "SECTION TO"
+            if connection_mode == "section_endpoints"
+            else "EXTERNAL / TRANSFORMER CONNECTION"
+        )
+        space.add_text(
+            end_label,
+            dxfattribs={
+                "layer": "SLD_TEXT",
+                "height": 5.0,
+                "insert": (12.0, end_point[1] - 6.0),
+            },
+        )
+
+    transformer_note = (
+        "TRANSFORMER SHOWN SEPARATELY"
+        if template.get("bay_type") == "transformer_hv"
+        else None
+    )
+    if transformer_note:
+        space.add_text(
+            transformer_note,
+            dxfattribs={"layer": "SLD_TEXT", "height": 4.0, "insert": (45.0, current[1] - 15.0)},
+        )
+    space.add_text(
+        f"DRAFT TEMPLATE PREVIEW: {template_set_name} / {template['id']}",
+        dxfattribs={"layer": "SLD_TBD", "height": 7.0, "insert": (-90.0, 185.0)},
+    )
+    tbd_x = 145.0
+    tbd_y = 150.0
+    space.add_text(
+        "TBD ITEMS" if resolved.tbd_items else "NO TBD ITEMS",
+        dxfattribs={"layer": "SLD_TBD", "height": 5.0, "insert": (tbd_x, tbd_y)},
+    )
+    for slot_id in resolved.tbd_items:
+        tbd_y -= 10.0
+        space.add_text(
+            f"TBD: {slot_id}",
+            dxfattribs={"layer": "SLD_TBD", "height": 4.0, "insert": (tbd_x, tbd_y)},
+        )
+    doc.audit()
+    return doc
+
+
+def render_transformer_preview(
+    transformer_template: dict[str, Any],
+    library: ezdxf.EzDxf,
+) -> ezdxf.EzDxf:
+    """Render the shared transformer once with an explicit HV/LV terminal map."""
+    doc = ezdxf.new("R2018")
+    _add_template_layers(doc)
+    space = doc.modelspace()
+    symbol = transformer_template["symbol"]
+    points = _connection_map(library, symbol)
+    terminal_map = transformer_template["terminal_map"]
+    for side in ("hv", "lv"):
+        if terminal_map[side] not in points:
+            raise BayTemplateError(
+                f"{transformer_template['template_id']}.terminal_map.{side}: "
+                f"symbol {symbol!r} has no point {terminal_map[side]!r}"
+            )
+    space.add_blockref(symbol, (0.0, 0.0), dxfattribs={"layer": "SLD_DEVICES"})
+    hv = points[terminal_map["hv"]]
+    lv = points[terminal_map["lv"]]
+    hv_world = (hv.x_mm, hv.y_mm)
+    lv_world = (lv.x_mm, lv.y_mm)
+    hv_end = (hv_world[0], hv_world[1] + 35.0)
+    lv_end = (lv_world[0], lv_world[1] - 35.0)
+    _add_wire(space, hv_world, hv_end, "SLD_WIRES")
+    _add_wire(space, lv_world, lv_end, "SLD_WIRES")
+    space.add_text(
+        "HV",
+        dxfattribs={"layer": "SLD_TEXT", "height": 5.0, "insert": (12.0, hv_end[1])},
+    )
+    space.add_text(
+        "OUTGOING / LV",
+        dxfattribs={"layer": "SLD_TEXT", "height": 5.0, "insert": (12.0, lv_end[1] - 6.0)},
+    )
+    space.add_text(
+        f"DRAFT TRANSFORMER TEMPLATE: {transformer_template['template_id']}",
+        dxfattribs={"layer": "SLD_TBD", "height": 7.0, "insert": (-80.0, 85.0)},
+    )
+    space.add_text(
+        "Optional SA / neutral equipment is not drawn until attachment nodes are approved.",
+        dxfattribs={"layer": "SLD_TBD", "height": 4.0, "insert": (35.0, 65.0)},
+    )
+    doc.audit()
+    return doc
+
+
+def generate_template_previews(
+    output_dir: str | Path = PREVIEW_DIR,
+    *,
+    symbol_set: str = "legend",
+) -> list[Path]:
+    """Generate an editable DRAFT preview DXF for each template in the assets."""
+    target_dir = Path(output_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    library = load_symbol_library(symbol_set)
+    outputs: list[Path] = []
+    transformer_template_ids: set[str] = set()
+    for path in sorted(TEMPLATE_SETS_DIR.glob("*.json")):
+        template_set = load_template_set(path.stem)
+        transformer_template_id = template_set.get("transformer_template_id")
+        if isinstance(transformer_template_id, str):
+            transformer_template_ids.add(transformer_template_id)
+        for template in template_set["templates"]:
+            document = render_template_preview(
+                template_set["template_set"], template, library
+            )
+            filename = f"{template_set['template_set']}--{template['id'].replace('.', '-')}.dxf"
+            output = target_dir / filename
+            document.saveas(output)
+            outputs.append(output)
+    for template_id in sorted(transformer_template_ids):
+        transformer = load_transformer_template(template_id)
+        transformer_doc = render_transformer_preview(transformer, library)
+        filename = f"{template_id.replace('.', '-').replace('_', '-')}-draft.dxf"
+        transformer_output = target_dir / filename
+        transformer_doc.saveas(transformer_output)
+        outputs.append(transformer_output)
+    return outputs
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Generate editable DRAFT DXF previews for data-driven bay templates."
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PREVIEW_DIR,
+        help="preview directory (default: assets/bay_templates/previews)",
+    )
+    parser.add_argument(
+        "--symbol-set",
+        default="legend",
+        help="named symbol set under assets/symbols (default: legend)",
+    )
+    args = parser.parse_args(argv)
+    try:
+        outputs = generate_template_previews(args.output_dir, symbol_set=args.symbol_set)
+    except (BayTemplateError, OSError, ezdxf.DXFError) as exc:
+        print(f"Template preview generation failed: {exc}", file=sys.stderr)
+        return 1
+    for path in outputs:
+        print(path)
+    print(f"Generated {len(outputs)} DRAFT template preview(s).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,11 +1,14 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "Illustrative multilevel station (DRAFT)",
+  "template_set": "gis-double-bus-draft",
+  "project_profile": "project-profile-empty.json",
   "voltage_levels": [
     {
       "id": "vl-220",
       "name": "220 kV",
       "kv": 220,
+      "arrangement": "double_busbar",
       "busbars": [
         {
           "id": "bb-a",
@@ -31,6 +34,7 @@
           "id": "link-a-1",
           "name": null,
           "type": "disconnector",
+          "template_id": "section_link.disconnector",
           "from": { "busbar_id": "bb-a", "section_id": "a1" },
           "to": { "busbar_id": "bb-a", "section_id": "a2" }
         },
@@ -38,6 +42,7 @@
           "id": "link-a-2",
           "name": null,
           "type": "disconnector",
+          "template_id": "section_link.disconnector",
           "from": { "busbar_id": "bb-a", "section_id": "a2" },
           "to": { "busbar_id": "bb-a", "section_id": "a3" }
         },
@@ -45,6 +50,7 @@
           "id": "link-b-1",
           "name": null,
           "type": "disconnector",
+          "template_id": "section_link.disconnector",
           "from": { "busbar_id": "bb-b", "section_id": "b1" },
           "to": { "busbar_id": "bb-b", "section_id": "b2" }
         },
@@ -52,6 +58,7 @@
           "id": "link-b-2",
           "name": null,
           "type": "disconnector",
+          "template_id": "section_link.disconnector",
           "from": { "busbar_id": "bb-b", "section_id": "b2" },
           "to": { "busbar_id": "bb-b", "section_id": "b3" }
         }
@@ -61,6 +68,8 @@
           "id": "line-220-1",
           "name": "Line 220-1",
           "type": "line",
+          "medium": "overhead",
+          "template_id": "line.overhead",
           "bus_connections": [
             { "busbar_id": "bb-a", "section_id": "a1" }
           ],
@@ -70,6 +79,7 @@
           "id": "transformer-hv-1",
           "name": "Transformer T1 HV",
           "type": "transformer_hv",
+          "template_id": "transformer_hv",
           "bus_connections": [
             { "busbar_id": "bb-b", "section_id": "b1" }
           ],
@@ -79,6 +89,7 @@
           "id": "transformer-hv-2",
           "name": "Transformer T2 HV",
           "type": "transformer_hv",
+          "template_id": "transformer_hv",
           "bus_connections": [
             { "busbar_id": "bb-a", "section_id": "a3" }
           ],
@@ -88,6 +99,7 @@
           "id": "coupler-1",
           "name": "Bus coupler 1",
           "type": "bus_coupler",
+          "template_id": "bus_coupler",
           "bus_connections": [
             { "busbar_id": "bb-a", "section_id": "a2" },
             { "busbar_id": "bb-b", "section_id": "b2" }
@@ -98,6 +110,7 @@
           "id": "coupler-2",
           "name": "Bus coupler 2",
           "type": "bus_coupler",
+          "template_id": "bus_coupler",
           "bus_connections": [
             { "busbar_id": "bb-a", "section_id": "a3" },
             { "busbar_id": "bb-b", "section_id": "b3" }
@@ -110,6 +123,8 @@
       "id": "vl-66",
       "name": "66 kV",
       "kv": 66,
+      "arrangement": "single_busbar",
+      "template_set": "outgoing-switchgear-draft",
       "busbars": [
         {
           "id": "bb-66",
@@ -125,6 +140,7 @@
           "id": "link-66-1",
           "name": null,
           "type": "breaker",
+          "template_id": "section_link.breaker",
           "from": { "busbar_id": "bb-66", "section_id": "s1" },
           "to": { "busbar_id": "bb-66", "section_id": "s2" }
         }
@@ -134,6 +150,7 @@
           "id": "transformer-lv-1",
           "name": "Transformer T1 LV",
           "type": "transformer_lv",
+          "template_id": "transformer_lv",
           "bus_connections": [
             { "busbar_id": "bb-66", "section_id": "s1" }
           ],
@@ -143,6 +160,7 @@
           "id": "transformer-lv-2",
           "name": "Transformer T2 LV",
           "type": "transformer_lv",
+          "template_id": "transformer_lv",
           "bus_connections": [
             { "busbar_id": "bb-66", "section_id": "s2" }
           ],
@@ -152,6 +170,7 @@
           "id": "out-66-1",
           "name": "Outgoing 66-1",
           "type": "outgoing",
+          "template_id": "outgoing",
           "bus_connections": [
             { "busbar_id": "bb-66", "section_id": "s1" }
           ],
@@ -161,6 +180,7 @@
           "id": "out-66-2",
           "name": "Outgoing 66-2",
           "type": "outgoing",
+          "template_id": "outgoing",
           "bus_connections": [
             { "busbar_id": "bb-66", "section_id": "s2" }
           ],

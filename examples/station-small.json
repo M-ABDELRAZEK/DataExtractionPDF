@@ -1,11 +1,12 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "Illustrative 33 kV station (DRAFT)",
   "voltage_levels": [
     {
       "id": "vl-33",
       "name": "33 kV",
       "kv": 33,
+      "arrangement": "single_busbar",
       "busbars": [
         {
           "id": "bb-1",

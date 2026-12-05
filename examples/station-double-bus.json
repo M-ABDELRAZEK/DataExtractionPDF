@@ -1,11 +1,12 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "Illustrative double-bus station (DRAFT)",
   "voltage_levels": [
     {
       "id": "vl-132",
       "name": "132 kV",
       "kv": 132,
+      "arrangement": "double_busbar",
       "busbars": [
         {
           "id": "bb-a",

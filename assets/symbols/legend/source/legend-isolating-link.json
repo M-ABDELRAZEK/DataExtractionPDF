@@ -1,0 +1,10 @@
+{
+  "id": "legend-isolating-link",
+  "name": "Isolating link (DRAFT)",
+  "viewBox": "-10 -24 20 48",
+  "svg": "<g fill=\"none\" stroke=\"black\" stroke-width=\"1\"><line x1=\"0\" y1=\"-20\" x2=\"0\" y2=\"-7\"/><line x1=\"0\" y1=\"7\" x2=\"0\" y2=\"20\"/><line x1=\"0\" y1=\"-7\" x2=\"6\" y2=\"5\"/><circle cx=\"0\" cy=\"-7\" r=\"1\"/></g>",
+  "terminals": [
+    { "id": "t1", "x": 0, "y": -20, "orientation": "n" },
+    { "id": "t2", "x": 0, "y": 20, "orientation": "s" }
+  ]
+}

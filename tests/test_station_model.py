@@ -76,6 +76,32 @@ def test_voltage_levels_are_not_limited_to_a_fixed_set_of_values():
     validate_station_model(model)
 
 
+def test_arrangement_is_optional_for_validation_but_checked_when_declared():
+    model = json.loads((ROOT / "examples" / "station-small.json").read_text(encoding="utf-8"))
+    level = model["voltage_levels"][0]
+    level.pop("arrangement")
+    validate_station_model(model)
+
+    level["arrangement"] = "double_busbar"
+    with pytest.raises(StationModelError, match=r"arrangement: double_busbar requires exactly 2"):
+        validate_station_model(model)
+
+
+def test_legacy_schema_v1_remains_loadable():
+    model = json.loads((ROOT / "examples" / "station-small.json").read_text(encoding="utf-8"))
+    model["schema_version"] = 1
+    validate_station_model(model)
+
+
+def test_bay_overrides_require_profile_value_provenance():
+    model = json.loads((ROOT / "examples" / "station-small.json").read_text(encoding="utf-8"))
+    model["voltage_levels"][0]["bays"][0]["overrides"] = {
+        "ct_inner.core_count": {"value": 4, "status": "confirmed"}
+    }
+    with pytest.raises(StationModelError, match=r"overrides\.ct_inner\.core_count\.source"):
+        validate_station_model(model)
+
+
 def test_feeder_bay_can_connect_to_multiple_distinct_busbars_without_inference():
     model = load_station_model(ROOT / "examples" / "station-double-bus.json")
     bays = model["voltage_levels"][0]["bays"]
@@ -95,6 +121,7 @@ def test_triple_busbar_feeder_connections_are_valid_when_explicit():
     level["busbars"].append(
         {"id": "bb-c", "sections": [{"id": "c1"}, {"id": "c2"}]}
     )
+    level["arrangement"] = "multiple_busbar"
     line = level["bays"][0]
     line["bus_connections"].append({"busbar_id": "bb-c", "section_id": "c1"})
     validate_station_model(model)

@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "template_set": "gis-double-bus-draft",
+  "status": "draft",
+  "description": "Illustrative GIS arrangements supplied for review; not engineer-approved or universal defaults.",
+  "transformer_template_id": "transformer.two_winding",
+  "templates": [
+    {
+      "id": "line.overhead",
+      "entity_type": "bay",
+      "bay_type": "line",
+      "medium": "overhead",
+      "connection_mode": "selector_bank",
+      "selector": {
+        "symbol": "legend-disconnector",
+        "inner_terminal": "t1",
+        "outer_terminal": "t2",
+        "join_node": "selector_join",
+        "outer_node_pattern": "selector_outer[{connection_index}]",
+        "earthing_branch": {
+          "id": "selector_es",
+          "at": "selector_outer[{connection_index}]",
+          "slot": "selector_es.presence",
+          "symbol": "legend-earthing-switch",
+          "terminal": "t1",
+          "side": "left"
+        }
+      },
+      "path": [
+        { "kind": "device", "id": "ct_inner", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "circuit_breaker", "symbol": "legend-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "ct_outer", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_line_tap", "branches": [
+          { "id": "line_es", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "device", "id": "line_disconnector", "symbol": "legend-disconnector", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "hses_tap", "branches": [
+          { "id": "line_hses", "symbol": "legend-high-speed-earthing-switch", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "tap", "id": "vt_tap", "branches": [
+          { "id": "line_vt", "side": "right", "devices": [
+            { "id": "vt_isolating_link", "symbol": "legend-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
+            { "id": "vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
+          ] }
+        ] },
+        { "kind": "device", "id": "sf6_air_bushing", "symbol": "legend-sf6-air-bushing", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "external_ct", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "surge_arrester_tap", "branches": [
+          { "id": "line_sa", "symbol": "legend-surge-arrester", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "device", "id": "line_end", "symbol": "legend-ohl-feeder", "inner_terminal": "t1", "outer_terminal": "t2" }
+      ],
+      "slots": {
+        "ct_inner.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "ct_outer.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "external_ct.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "selector_es.presence": { "kind": "presence", "default": "TBD", "required": false }
+      }
+    },
+    {
+      "id": "line.cable",
+      "entity_type": "bay",
+      "bay_type": "line",
+      "medium": "cable",
+      "connection_mode": "selector_bank",
+      "selector": {
+        "symbol": "legend-disconnector",
+        "inner_terminal": "t1",
+        "outer_terminal": "t2",
+        "join_node": "selector_join",
+        "outer_node_pattern": "selector_outer[{connection_index}]",
+        "earthing_branch": {
+          "id": "selector_es",
+          "at": "selector_outer[{connection_index}]",
+          "slot": "selector_es.presence",
+          "symbol": "legend-earthing-switch",
+          "terminal": "t1",
+          "side": "left"
+        }
+      },
+      "path": [
+        { "kind": "device", "id": "ct_inner", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "circuit_breaker", "symbol": "legend-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "ct_outer", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_line_tap", "branches": [
+          { "id": "line_es", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "device", "id": "line_disconnector", "symbol": "legend-disconnector", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "hses_tap", "branches": [
+          { "id": "line_hses", "symbol": "legend-high-speed-earthing-switch", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "tap", "id": "vt_tap", "branches": [
+          { "id": "line_vt", "side": "right", "devices": [
+            { "id": "vt_isolating_link", "symbol": "legend-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
+            { "id": "vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
+          ] }
+        ] },
+        { "kind": "device", "id": "sf6_cable_compartment", "symbol": "legend-sf6-cable-compartment", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "cable_end", "symbol": "legend-cable-sealing-end", "inner_terminal": "t1", "outer_terminal": "t2" }
+      ],
+      "slots": {
+        "ct_inner.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "ct_outer.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "selector_es.presence": { "kind": "presence", "default": "TBD", "required": false }
+      }
+    },
+    {
+      "id": "transformer_hv",
+      "entity_type": "bay",
+      "bay_type": "transformer_hv",
+      "connection_mode": "selector_bank",
+      "selector": {
+        "symbol": "legend-disconnector",
+        "inner_terminal": "t1",
+        "outer_terminal": "t2",
+        "join_node": "selector_join",
+        "outer_node_pattern": "selector_outer[{connection_index}]",
+        "earthing_branch": {
+          "id": "selector_es",
+          "at": "selector_outer[{connection_index}]",
+          "slot": "selector_es.presence",
+          "symbol": "legend-earthing-switch",
+          "terminal": "t1",
+          "side": "left"
+        }
+      },
+      "path": [
+        { "kind": "device", "id": "ct_inner", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "circuit_breaker", "symbol": "legend-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "ct_outer", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_transformer_tap", "branches": [
+          { "id": "transformer_hv_es", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "tap", "id": "vt_tap", "branches": [
+          { "id": "transformer_hv_vt", "symbol": "legend-voltage-transformer", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "device", "id": "sf6_air_bushing", "symbol": "legend-sf6-air-bushing", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "surge_arrester_tap", "branches": [
+          { "id": "transformer_hv_sa", "symbol": "legend-surge-arrester", "terminal": "t1", "side": "right" }
+        ] }
+      ],
+      "slots": {
+        "ct_inner.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "ct_outer.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "selector_es.presence": { "kind": "presence", "default": "TBD", "required": false }
+      }
+    },
+    {
+      "id": "bus_coupler",
+      "entity_type": "bay",
+      "bay_type": "bus_coupler",
+      "connection_mode": "two_bus_connections",
+      "path": [
+        { "kind": "device", "id": "ds_inner", "symbol": "legend-disconnector", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_inner_tap", "branches": [
+          { "id": "es_inner", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "left" }
+        ] },
+        { "kind": "device", "id": "ct_inner", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "circuit_breaker", "symbol": "legend-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "ct_outer", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_outer_tap", "branches": [
+          { "id": "es_outer", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "device", "id": "ds_outer", "symbol": "legend-disconnector", "inner_terminal": "t1", "outer_terminal": "t2" }
+      ],
+      "slots": {
+        "ct_inner.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "ct_outer.core_count": { "kind": "parameter", "default": "TBD", "required": false }
+      }
+    },
+    {
+      "id": "section_link.breaker",
+      "entity_type": "section_link",
+      "section_link_type": "breaker",
+      "connection_mode": "section_endpoints",
+      "path": [
+        { "kind": "device", "id": "ds_inner", "symbol": "legend-disconnector", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_inner_tap", "branches": [
+          { "id": "es_inner", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "left" }
+        ] },
+        { "kind": "device", "id": "ct_inner", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "circuit_breaker", "symbol": "legend-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "ct_outer", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_outer_tap", "branches": [
+          { "id": "es_outer", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "device", "id": "ds_outer", "symbol": "legend-disconnector", "inner_terminal": "t1", "outer_terminal": "t2" }
+      ],
+      "slots": {
+        "ct_inner.core_count": { "kind": "parameter", "default": "TBD", "required": false },
+        "ct_outer.core_count": { "kind": "parameter", "default": "TBD", "required": false }
+      }
+    },
+    {
+      "id": "section_link.disconnector",
+      "entity_type": "section_link",
+      "section_link_type": "disconnector",
+      "connection_mode": "section_endpoints",
+      "path": [
+        { "kind": "device", "id": "ds_inner", "symbol": "legend-disconnector", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_inner_tap", "branches": [
+          { "id": "es_inner", "slot": "es_inner.presence", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "left" }
+        ] },
+        { "kind": "device", "id": "ct_inner", "slot": "ct_inner.presence", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "ct_outer", "slot": "ct_outer.presence", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "tap", "id": "es_outer_tap", "branches": [
+          { "id": "es_outer", "slot": "es_outer.presence", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
+        ] },
+        { "kind": "device", "id": "ds_outer", "symbol": "legend-disconnector", "inner_terminal": "t1", "outer_terminal": "t2" }
+      ],
+      "slots": {
+        "ct_inner.presence": { "kind": "presence", "default": "TBD", "required": false },
+        "ct_outer.presence": { "kind": "presence", "default": "TBD", "required": false },
+        "es_inner.presence": { "kind": "presence", "default": "TBD", "required": false },
+        "es_outer.presence": { "kind": "presence", "default": "TBD", "required": false }
+      }
+    },
+    {
+      "id": "bus_vt",
+      "entity_type": "bay",
+      "bay_type": "bus_vt",
+      "connection_mode": "single_bus_connection",
+      "path": [
+        { "kind": "device", "id": "vt_isolating_link", "symbol": "legend-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
+      ],
+      "busbar_branches": [
+        { "id": "bus_es", "at": "busbar", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "left" }
+      ],
+      "slots": {}
+    }
+  ]
+}

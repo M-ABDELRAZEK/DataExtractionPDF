@@ -52,7 +52,7 @@ def _write_symbol(
 
 def test_all_legend_symbols_compile_with_named_exact_connection_points():
     doc, symbols = build_symbol_library(LEGEND)
-    assert len(symbols) == 40
+    assert len(symbols) == 43
     assert doc.header["$INSUNITS"] == 4
     assert doc.layers.get("0").dxf.lineweight == 25
     assert not doc.audit().errors
@@ -72,6 +72,19 @@ def test_all_legend_symbols_compile_with_named_exact_connection_points():
                 connection.name,
                 connection.orientation,
             ]
+
+
+def test_original_draft_switch_symbols_have_named_terminals():
+    doc, symbols = build_symbol_library(LEGEND)
+    draft_ids = {
+        "legend-withdrawable-circuit-breaker",
+        "legend-fuse",
+        "legend-isolating-link",
+    }
+    assert draft_ids <= {symbol.block_name for symbol in symbols}
+    for symbol_id in draft_ids:
+        points = connection_points_from_block(doc, symbol_id)
+        assert {point.name for point in points} == {"t1", "t2"}
 
 
 def test_catalogue_contains_each_block_and_marks_every_connection_point():

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "template_id": "transformer.two_winding",
+  "entity_type": "transformer",
+  "status": "draft",
+  "symbol": "legend-transformer",
+  "terminal_map": {
+    "hv": "t1",
+    "lv": "t2"
+  },
+  "optional_slots_deferred": {
+    "surge_arrester_hv": "Attachment node not supplied; no branch is drawn.",
+    "surge_arrester_lv": "Attachment node not supplied; no branch is drawn.",
+    "neutral_earthing_resistor": "Transformer neutral is not expressible in station-model schema v2; no branch is drawn."
+  }
+}
