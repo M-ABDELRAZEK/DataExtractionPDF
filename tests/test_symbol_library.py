@@ -289,6 +289,25 @@ def test_named_asset_loader_reads_blocks_and_connection_points(tmp_path, monkeyp
     assert "test-symbol" in load_symbol_library("mini").blocks
 
 
+def test_unchanged_sources_generate_byte_identical_dxfs(tmp_path, monkeypatch):
+    symbols_root = tmp_path / "assets" / "symbols"
+    monkeypatch.setattr(symbol_library, "SYMBOL_SETS_DIR", symbols_root)
+    source = symbols_root / "mini" / "source"
+    _write_symbol(source, '<line x1="0" y1="0" x2="10" y2="0"/>')
+    catalogue_dir = tmp_path / "catalogues"
+
+    assert main(["--symbol-set", "mini", "--catalogue-dir", str(catalogue_dir)]) == 0
+    first_library = (symbols_root / "mini" / "symbol-library.dxf").read_bytes()
+    first_catalogue = (catalogue_dir / "mini-catalogue.dxf").read_bytes()
+
+    assert main(["--symbol-set", "mini", "--catalogue-dir", str(catalogue_dir)]) == 0
+    second_library = (symbols_root / "mini" / "symbol-library.dxf").read_bytes()
+    second_catalogue = (catalogue_dir / "mini-catalogue_v2.dxf").read_bytes()
+
+    assert second_library == first_library
+    assert second_catalogue == first_catalogue
+
+
 def test_only_asset_symbol_libraries_can_be_replaced(tmp_path):
     source = tmp_path / "source"
     library = tmp_path / "user-drawing.dxf"

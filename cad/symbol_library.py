@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import math
@@ -10,6 +12,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import threading
 from typing import Any
 import xml.etree.ElementTree as ET
 
@@ -29,6 +32,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SYMBOL_SETS_DIR = PROJECT_ROOT / "assets" / "symbols"
 DEFAULT_SYMBOL_SET = "legend"
 DEFAULT_CATALOGUE_DIR = PROJECT_ROOT / "output" / "symbol-library"
+_DXF_METADATA_LOCK = threading.Lock()
 
 _NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 _NUMBER_RE = re.compile(_NUMBER)
@@ -912,8 +916,20 @@ def _draw_element(
     raise SymbolLibraryError(f"{context}: unsupported SVG element")
 
 
+@contextmanager
+def _fixed_dxf_metadata() -> Iterator[None]:
+    with _DXF_METADATA_LOCK:
+        fixed_metadata = ezdxf.options.write_fixed_meta_data_for_testing
+        ezdxf.options.write_fixed_meta_data_for_testing = True
+        try:
+            yield
+        finally:
+            ezdxf.options.write_fixed_meta_data_for_testing = fixed_metadata
+
+
 def _new_document() -> ezdxf.EzDxf:
-    doc = ezdxf.new("R2018")
+    with _fixed_dxf_metadata():
+        doc = ezdxf.new("R2018")
     doc.header["$INSUNITS"] = 4
     doc.header["$MEASUREMENT"] = 1
     doc.header["$LUNITS"] = 2
@@ -929,6 +945,11 @@ def _new_document() -> ezdxf.EzDxf:
     )
     doc.appids.add(CONNECTION_APPID)
     return doc
+
+
+def _save_deterministic(doc: ezdxf.EzDxf, path: str | Path) -> None:
+    with _fixed_dxf_metadata():
+        doc.saveas(path)
 
 
 def _build_blocks(doc: ezdxf.EzDxf, symbols: tuple[SymbolDefinition, ...]) -> None:
@@ -1119,7 +1140,7 @@ def _write_new(doc: ezdxf.EzDxf, path: str | Path) -> Path:
     if output.exists():
         raise FileExistsError(f"Refusing to overwrite existing DXF: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    doc.saveas(output)
+    _save_deterministic(doc, output)
     return output
 
 
@@ -1137,7 +1158,7 @@ def _write_generated_library(doc: ezdxf.EzDxf, path: Path) -> Path:
     os.close(descriptor)
     temporary_path = Path(temporary_name)
     try:
-        doc.saveas(temporary_path)
+        _save_deterministic(doc, temporary_path)
         os.replace(temporary_path, output)
     finally:
         if temporary_path.exists():
