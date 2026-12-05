@@ -142,7 +142,11 @@ review file's edits.
 
 The adapter reuses `cad.gis_planner.py` quantity parsing and equipped-spare
 logic. An unknown spare value does not create spare stubs; it is reported as a
-warning. Ambiguous strings such as `2 + 1 intertie + spare` remain unresolved.
+warning. Ambiguous strings such as `2 + 1 intertie + spare` remain unresolved
+unless a matching level/type/medium quantity override is explicitly accepted.
+When it resolves an ambiguous row, the report retains the extraction's raw
+value and records the accepted override as non-blocking; unaccepted or
+non-matching overrides do not clear it.
 
 ## Voltage and transformer review
 

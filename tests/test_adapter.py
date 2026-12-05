@@ -379,6 +379,260 @@ def test_two_pass_quantity_override_adds_stubs_preserves_edits_and_reports_confl
                json.loads(third_result["review_report"].read_text())["unresolved_quantities"])
 
 
+def test_cli_review_cycle_resolves_ambiguous_cable_quantity_and_writes_valid_model(
+    tmp_path, capsys
+):
+    source = _write_extraction(
+        tmp_path / "ambiguous-cable.json",
+        [
+            _row("arrangement", "GIS", "Type", "Arrangement", "Double Busbar"),
+            _row(
+                "nominal-kv",
+                "GIS",
+                "Nominal Voltage",
+                "System",
+                "230 kV",
+                evidence="Nominal system voltage is 230 kV.",
+            ),
+            _row(
+                "cable-count",
+                "GIS",
+                "Bays",
+                "Cable Feeder",
+                "2 + 1 intertie + spare",
+            ),
+        ],
+    )
+    initial = tmp_path / "initial"
+    assert main([str(source), "--out", str(initial)]) == 2
+    capsys.readouterr()
+
+    review_path = initial / "review-input.json"
+    review = json.loads(review_path.read_text(encoding="utf-8"))
+    review["template_set"] = {
+        "value": "gis-double-bus-draft",
+        "accepted": True,
+    }
+    level = next(
+        item for item in review["voltage_levels"] if item["id"] == "vl-gis"
+    )
+    level["accepted"] = True
+    for busbar in level["busbars"]:
+        busbar["sections"] = 1
+    override = {
+        "voltage_level_id": "vl-gis",
+        "type": "line",
+        "medium": "cable",
+        "value": 2,
+        "proposed_status": "in_service",
+        "source": "manual",
+        "accepted": True,
+    }
+    review["manual_overrides"]["bay_quantities"] = [override]
+    review_path.write_text(json.dumps(review, indent=2), encoding="utf-8")
+
+    generated_stubs = tmp_path / "generated-stubs"
+    assert main(
+        [
+            str(source),
+            "--out",
+            str(generated_stubs),
+            "--review-input",
+            str(review_path),
+        ]
+    ) == 2
+    capsys.readouterr()
+
+    stubs_path = generated_stubs / "review-input.json"
+    stubs_review = json.loads(stubs_path.read_text(encoding="utf-8"))
+    assert [bay["id"] for bay in stubs_review["bays"]] == [
+        "line-cable-bay-001",
+        "line-cable-bay-002",
+    ]
+    stubs_report = json.loads(
+        (generated_stubs / "review-report.json").read_text(encoding="utf-8")
+    )
+    ambiguous = next(
+        item
+        for item in stubs_report["unresolved_quantities"]
+        if item["field"] == "GIS/Bays/Cable Feeder"
+    )
+    assert ambiguous["raw_value"] == "2 + 1 intertie + spare"
+    assert ambiguous["blocking"] is False
+    assert ambiguous["override"]["value"] == 2
+    assert ambiguous["override"]["created_stubs"] == 2
+    assert not any(
+        "GIS/Bays/Cable Feeder" in field
+        for field in stubs_report["missing_fields"]
+    )
+    stubs_review["template_set"]["accepted"] = True
+    level = next(
+        item for item in stubs_review["voltage_levels"] if item["id"] == "vl-gis"
+    )
+    level["accepted"] = True
+    for busbar in level["busbars"]:
+        busbar["sections"] = 1
+    for bay in stubs_review["bays"]:
+        bay["template_id"] = "line.cable"
+        bay["bus_connections"] = ["bb-gis-01:S1"]
+        bay["accepted"] = True
+    stubs_path.write_text(json.dumps(stubs_review, indent=2), encoding="utf-8")
+
+    accepted_output = tmp_path / "accepted"
+    assert main(
+        [
+            str(source),
+            "--out",
+            str(accepted_output),
+            "--review-input",
+            str(stubs_path),
+        ]
+    ) == 0
+    capsys.readouterr()
+
+    report = json.loads(
+        (accepted_output / "review-report.json").read_text(encoding="utf-8")
+    )
+    unresolved = next(
+        item
+        for item in report["unresolved_quantities"]
+        if item["field"] == "GIS/Bays/Cable Feeder"
+    )
+    assert unresolved["raw_value"] == "2 + 1 intertie + spare"
+    assert unresolved["blocking"] is False
+    assert unresolved["override"]["value"] == 2
+    assert unresolved["override"]["accepted"] is True
+    assert unresolved["override"]["created_stubs"] == 2
+    assert unresolved["resolution"] == "accepted manual quantity override"
+
+    model_path = accepted_output / "station_model.json"
+    model = load_station_model(model_path)
+    assert len(model["voltage_levels"][0]["bays"]) == 2
+    assert {bay["template_id"] for bay in model["voltage_levels"][0]["bays"]} == {
+        "line.cable"
+    }
+    assert len(resolve_station_templates(model, model_path)) == 2
+
+
+@pytest.mark.parametrize(
+    ("accepted", "medium", "value", "should_resolve"),
+    [
+        (True, "cable", 0, True),
+        (False, "cable", 2, False),
+        (True, "overhead", 2, False),
+    ],
+)
+def test_ambiguous_quantity_override_resolution_requires_matching_acceptance(
+    tmp_path, accepted, medium, value, should_resolve
+):
+    source = _write_extraction(
+        tmp_path / "ambiguous-cable.json",
+        [
+            _row("arrangement", "GIS", "Type", "Arrangement", "Double Busbar"),
+            _row("cable-count", "GIS", "Bays", "Cable Feeder", "2 + 1 intertie + spare"),
+        ],
+    )
+    initial = tmp_path / "initial"
+    run_adapter(source, initial)
+    review_path = initial / "review-input.json"
+    review = json.loads(review_path.read_text(encoding="utf-8"))
+    review["manual_overrides"]["bay_quantities"] = [
+        {
+            "voltage_level_id": "vl-gis",
+            "type": "line",
+            "medium": medium,
+            "value": value,
+            "proposed_status": "in_service",
+            "source": "manual",
+            "accepted": accepted,
+        }
+    ]
+    review_path.write_text(json.dumps(review, indent=2), encoding="utf-8")
+
+    second = tmp_path / "second"
+    result = run_adapter(source, second, review_input_path=review_path)
+    report = json.loads(result["review_report"].read_text(encoding="utf-8"))
+    unresolved = next(
+        item
+        for item in report["unresolved_quantities"]
+        if item["field"] == "GIS/Bays/Cable Feeder"
+    )
+    assert unresolved["raw_value"] == "2 + 1 intertie + spare"
+    assert unresolved["blocking"] is (not should_resolve)
+    assert ("override" in unresolved) is should_resolve
+
+
+def test_hand_added_busbar_is_preserved_without_extraction_stub_warning(
+    tmp_path, capsys
+):
+    source = _write_extraction(
+        tmp_path / "manual-busbar.json",
+        [
+            _row(
+                "nominal-kv",
+                "GIS",
+                "Nominal Voltage",
+                "System",
+                "230 kV",
+                evidence="Nominal system voltage is 230 kV.",
+            )
+        ],
+    )
+    initial = tmp_path / "initial"
+    assert main([str(source), "--out", str(initial)]) == 2
+    capsys.readouterr()
+
+    review_path = initial / "review-input.json"
+    review = json.loads(review_path.read_text(encoding="utf-8"))
+    review["template_set"] = {
+        "value": "gis-double-bus-draft",
+        "accepted": True,
+    }
+    level = next(
+        item for item in review["voltage_levels"] if item["id"] == "vl-gis"
+    )
+    level.update(
+        {
+            "arrangement": "single_busbar",
+            "accepted": True,
+            "template_set": {
+                "value": "gis-double-bus-draft",
+                "accepted": True,
+            },
+            "busbars": [
+                {
+                    "id": "bb-gis-manual",
+                    "name": "Manual busbar",
+                    "sections": 1,
+                    "accepted": True,
+                }
+            ],
+        }
+    )
+    review_path.write_text(json.dumps(review, indent=2), encoding="utf-8")
+
+    accepted_output = tmp_path / "accepted"
+    assert main(
+        [
+            str(source),
+            "--out",
+            str(accepted_output),
+            "--review-input",
+            str(review_path),
+        ]
+    ) == 0
+    capsys.readouterr()
+    report = json.loads(
+        (accepted_output / "review-report.json").read_text(encoding="utf-8")
+    )
+    assert not any(
+        "edited item no longer matches an extraction stub" in warning
+        for warning in report["warnings"]
+    )
+    model = load_station_model(accepted_output / "station_model.json")
+    assert model["voltage_levels"][0]["busbars"][0]["name"] == "Manual busbar"
+
+
 def test_swgr_future_feeder_requires_override_and_reports_raw_value_and_control(
     tmp_path,
 ):

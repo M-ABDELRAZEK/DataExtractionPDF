@@ -516,9 +516,14 @@ def _make_review_input(
     for section, component, parameter, role in known_level_fields:
         row, duplicate = _find_row(rows, section, component, parameter)
         if duplicate:
-            unresolved_quantities.append(
-                {"field": f"{section}/{component}/{parameter}", "issue": duplicate}
-            )
+            unresolved = {
+                "field": f"{section}/{component}/{parameter}",
+                "issue": duplicate,
+            }
+            override_key = quantity_override_key(role, kind, medium)
+            if override_key is not None:
+                unresolved["override_key"] = override_key
+            unresolved_quantities.append(unresolved)
             continue
         if row is None:
             continue
@@ -541,6 +546,7 @@ def _make_review_input(
                             "name": None,
                             "sections": [],
                             "accepted": False,
+                            "source_rows": [_row_id(row, index)],
                             "status": "unconfirmed",
                         }
                         for ordinal in range(1, count + 1)
@@ -615,6 +621,9 @@ def _make_review_input(
                         "name": None,
                         "sections": [],
                         "accepted": False,
+                        "source_rows": [
+                            _row_id(count_row, row_indexes[id(count_row)])
+                        ],
                         "status": "unconfirmed",
                     }
                     for ordinal in range(1, count + 1)
@@ -717,6 +726,22 @@ def _make_review_input(
     review["voltage_levels"].extend(level_specs.values())
 
     level_ids = {role: spec["id"] for role, spec in level_specs.items()}
+
+    def quantity_override_key(
+        role: str | None,
+        item_kind: str,
+        medium: str | None,
+    ) -> dict[str, Any] | None:
+        level_id = level_ids.get(role) if role else None
+        if item_kind not in BAY_TYPES or level_id is None:
+            return None
+        return {
+            "voltage_level_id": level_id,
+            "type": item_kind,
+            "medium": medium,
+            "proposed_status": "in_service",
+        }
+
     def add_quantity(
         row: dict[str, Any] | None,
         section: str,
@@ -807,6 +832,9 @@ def _make_review_input(
                     "blocking": not optional_count,
                 }
             )
+            override_key = quantity_override_key(role, item_kind, medium)
+            if override_key is not None:
+                unresolved_quantities[-1]["override_key"] = override_key
             report(row, index, None, issue or "quantity unresolved; no stubs created")
             return
         if quantity > 1000:
@@ -819,6 +847,9 @@ def _make_review_input(
                     "blocking": True,
                 }
             )
+            override_key = quantity_override_key(role, item_kind, medium)
+            if override_key is not None:
+                unresolved_quantities[-1]["override_key"] = override_key
             report(row, index, None, "quantity exceeds supported maximum 1000")
             return
         level_id = level_ids.get(role) if role else None
@@ -1188,11 +1219,14 @@ def _merge_review_list(
             and item.get("quantity_unconfirmed") is True
         )
         if not manual_stub and not _has_review_edits(item, group):
+            if group == "busbars" and not item.get("source_rows"):
+                merged.append(copy.deepcopy(item))
             continue
         merged.append(copy.deepcopy(item))
         if _has_review_edits(item, group):
             edited_ids.add((group, item_id))
-            if not manual_stub:
+            manual_busbar = group == "busbars" and not item.get("source_rows")
+            if not manual_stub and not manual_busbar:
                 conflicts.append(
                     {
                         "field": f"review_input.{group}[{item_id}]",
@@ -1489,10 +1523,16 @@ def _apply_bay_quantity_overrides(
                     "proposed_status": override.get("proposed_status", "in_service"),
                 }
             ):
+                row["blocking"] = False
+                row["resolution"] = "accepted manual quantity override"
                 row["override"] = {
                     "value": override.get("value"),
                     "accepted": True,
                     "created_stubs": count,
+                    "voltage_level_id": override["voltage_level_id"],
+                    "type": override["type"],
+                    "medium": override.get("medium"),
+                    "proposed_status": override.get("proposed_status", "in_service"),
                 }
     review["bays"] = bays
     _suggest_template_ids(review)
@@ -2221,10 +2261,17 @@ def run_adapter(
     missing = sorted(set(missing))
     for item in unresolved_quantities:
         if not item.get("blocking", True):
-            warnings.append(
-                f"{item.get('field')}: {item.get('issue')} "
-                f"(raw value: {item.get('raw_value')!r})"
-            )
+            if item.get("resolution"):
+                warnings.append(
+                    f"{item.get('field')}: {item['resolution']} "
+                    f"(override: {item['override']['value']!r}; "
+                    f"raw value: {item.get('raw_value')!r})"
+                )
+            else:
+                warnings.append(
+                    f"{item.get('field')}: {item.get('issue')} "
+                    f"(raw value: {item.get('raw_value')!r})"
+                )
 
     output.mkdir(parents=True, exist_ok=True)
     profile_path = output / "project-profile.json"
