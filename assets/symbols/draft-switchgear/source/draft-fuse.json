@@ -1,6 +1,6 @@
 {
-  "id": "legend-fuse",
-  "name": "Fuse (DRAFT)",
+  "id": "draft-fuse",
+  "name": "Fuse (DRAFT; not legend-approved)",
   "viewBox": "-10 -24 20 48",
   "svg": "<g fill=\"none\" stroke=\"black\" stroke-width=\"1\"><line x1=\"0\" y1=\"-20\" x2=\"0\" y2=\"-5\"/><path d=\"M 0 -5 L 5 0 L 0 5 L -5 0 Z\"/><line x1=\"0\" y1=\"5\" x2=\"0\" y2=\"20\"/></g>",
   "terminals": [

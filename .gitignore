@@ -56,3 +56,6 @@ memory/
 README_V*.md
 v*_cli.py
 core/pipeline_v*.py
+
+# Generated editable preview output
+assets/bay_templates/previews/

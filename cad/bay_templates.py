@@ -2,19 +2,24 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
 import re
 import sys
+import threading
 from typing import Any
 
 import ezdxf
+from ezdxf.addons import Importer
 
 from cad.station_model import StationModelError, validate_station_model
 from cad.symbol_library import (
     BlockConnectionPoint,
+    CONNECTION_APPID,
     connection_points_from_block,
     load_symbol_library,
 )
@@ -27,6 +32,9 @@ PREVIEW_DIR = PROJECT_ROOT / "assets" / "bay_templates" / "previews"
 TEMPLATE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 PRESENCE_VALUES = frozenset({"present", "absent", "TBD"})
 _EPSILON = 1e-8
+_PREVIEW_METADATA_LOCK = threading.Lock()
+
+SymbolLibraries = Any
 
 
 class BayTemplateError(ValueError):
@@ -503,11 +511,137 @@ def resolve_station_templates(
     return results
 
 
+def _library_for_symbol(
+    libraries: SymbolLibraries, symbol: str
+) -> ezdxf.EzDxf:
+    candidates = tuple(libraries.values()) if isinstance(libraries, Mapping) else (libraries,)
+    for library in candidates:
+        if symbol in library.blocks:
+            block = library.blocks[symbol]
+            if len(block) == 0:
+                raise BayTemplateError(
+                    f"Symbol block {symbol!r} exists but is empty in its source library"
+                )
+            return library
+    raise BayTemplateError(
+        f"Required symbol block {symbol!r} is missing from the selected symbol sets"
+    )
+
+
 def _connection_map(
-    library: ezdxf.EzDxf, symbol: str
+    libraries: SymbolLibraries, symbol: str
 ) -> dict[str, BlockConnectionPoint]:
-    points = connection_points_from_block(library, symbol)
+    source = _library_for_symbol(libraries, symbol)
+    points = connection_points_from_block(source, symbol)
     return {point.name: point for point in points}
+
+
+def _ensure_preview_block(
+    target: ezdxf.EzDxf, libraries: SymbolLibraries, symbol: str
+) -> None:
+    source = _library_for_symbol(libraries, symbol)
+    if symbol not in target.blocks:
+        try:
+            importer = Importer(source, target)
+            importer.import_block(symbol, rename=False)
+            importer.finalize()
+        except (ValueError, ezdxf.DXFError) as exc:
+            raise BayTemplateError(
+                f"Could not import required symbol block {symbol!r}: {exc}"
+            ) from exc
+    if symbol not in target.blocks or len(target.blocks[symbol]) == 0:
+        raise BayTemplateError(
+            f"Symbol block {symbol!r} could not be copied into the preview DXF"
+        )
+    if not target.appids.has_entry(CONNECTION_APPID):
+        target.appids.add(CONNECTION_APPID)
+    source_points = [
+        entity
+        for entity in source.blocks[symbol]
+        if entity.dxftype() == "POINT" and entity.has_xdata(CONNECTION_APPID)
+    ]
+    target_points = [
+        entity for entity in target.blocks[symbol] if entity.dxftype() == "POINT"
+    ]
+    if not source_points:
+        raise BayTemplateError(
+            f"Symbol block {symbol!r} has no named connection-point metadata"
+        )
+    for source_point in source_points:
+        source_location = source_point.dxf.location
+        matches = [
+            point
+            for point in target_points
+            if math.isclose(
+                point.dxf.location.x, source_location.x, abs_tol=_EPSILON
+            )
+            and math.isclose(
+                point.dxf.location.y, source_location.y, abs_tol=_EPSILON
+            )
+        ]
+        if len(matches) != 1:
+            raise BayTemplateError(
+                f"Imported block {symbol!r} does not preserve a unique named "
+                "connection-point marker"
+            )
+        matches[0].set_xdata(
+            CONNECTION_APPID,
+            list(source_point.get_xdata(CONNECTION_APPID)),
+        )
+    if len(connection_points_from_block(target, symbol)) != len(source_points):
+        raise BayTemplateError(
+            f"Imported block {symbol!r} lost named connection-point metadata"
+        )
+
+
+def _device_label(
+    space: Any,
+    role: str,
+    insert: tuple[float, float],
+    rotation: float,
+    *,
+    detail: str | None = None,
+    location: tuple[float, float] | None = None,
+) -> None:
+    label = role.replace("_", " ").upper()
+    if detail:
+        label = f"{label} | {detail}"
+    if location is None:
+        if abs(rotation) % 180 == 90:
+            location = (insert[0] + 8.0, insert[1] + 14.0)
+        else:
+            location = (insert[0] + 19.0, insert[1] - 2.0)
+    space.add_text(
+        label,
+        dxfattribs={
+            "layer": "SLD_DEVICE_LABEL",
+            "height": 4.0,
+            "insert": location,
+        },
+    )
+
+
+def _add_preview_blockref(
+    space: Any,
+    libraries: SymbolLibraries,
+    symbol: str,
+    insert: tuple[float, float],
+    *,
+    rotation: float,
+    layer: str,
+    role: str,
+    detail: str | None = None,
+    label_location: tuple[float, float] | None = None,
+) -> None:
+    _ensure_preview_block(space.doc, libraries, symbol)
+    space.add_blockref(
+        symbol,
+        insert,
+        dxfattribs={"layer": layer, "rotation": rotation},
+    )
+    _device_label(
+        space, role, insert, rotation, detail=detail, location=label_location
+    )
 
 
 def _rotated(point: BlockConnectionPoint, rotation: float) -> tuple[float, float]:
@@ -537,7 +671,7 @@ def _add_wire(
 
 def _place_series_block(
     space: Any,
-    library: ezdxf.EzDxf,
+    libraries: SymbolLibraries,
     symbol: str,
     inner_terminal: str,
     outer_terminal: str,
@@ -545,8 +679,11 @@ def _place_series_block(
     *,
     rotation: float = 0.0,
     layer: str = "SLD_DEVICES",
+    role: str,
+    detail: str | None = None,
+    label_after: tuple[float, float] | None = None,
 ) -> tuple[float, float]:
-    points = _connection_map(library, symbol)
+    points = _connection_map(libraries, symbol)
     for terminal in (inner_terminal, outer_terminal):
         if terminal not in points:
             raise BayTemplateError(
@@ -557,25 +694,37 @@ def _place_series_block(
     inner_world = _world_point(insert, points[inner_terminal], rotation)
     outer_world = _world_point(insert, points[outer_terminal], rotation)
     _add_wire(space, current, inner_world, "SLD_WIRES")
-    space.add_blockref(
+    _add_preview_blockref(
+        space,
+        libraries,
         symbol,
         insert,
-        dxfattribs={"layer": layer, "rotation": rotation},
+        layer=layer,
+        rotation=rotation,
+        role=role,
+        detail=detail,
+        label_location=(
+            (outer_world[0] + label_after[0] * 42.0, outer_world[1] - 2.0)
+            if label_after is not None
+            else None
+        ),
     )
     return outer_world
 
 
 def _place_single_terminal_block(
     space: Any,
-    library: ezdxf.EzDxf,
+    libraries: SymbolLibraries,
     symbol: str,
     terminal: str,
     current: tuple[float, float],
     direction: tuple[float, float],
     *,
     rotation: float = 0.0,
+    role: str,
+    detail: str | None = None,
 ) -> tuple[float, float]:
-    points = _connection_map(library, symbol)
+    points = _connection_map(libraries, symbol)
     if terminal not in points:
         raise BayTemplateError(
             f"Symbol {symbol!r} is missing named connection point {terminal!r}"
@@ -589,10 +738,20 @@ def _place_single_terminal_block(
         endpoint[1] - _rotated(points[terminal], rotation)[1],
     )
     _add_wire(space, current, endpoint, "SLD_WIRES")
-    space.add_blockref(
+    _add_preview_blockref(
+        space,
+        libraries,
         symbol,
         insert,
-        dxfattribs={"layer": "SLD_DEVICES", "rotation": rotation},
+        layer="SLD_DEVICES",
+        rotation=rotation,
+        role=role,
+        detail=detail,
+        label_location=(
+            (endpoint[0] + direction[0] * 42.0, endpoint[1] - 2.0)
+            if direction[0]
+            else None
+        ),
     )
     return endpoint
 
@@ -605,6 +764,7 @@ def _add_tbd_marker(
     height: float = 18.0,
 ) -> None:
     x, y = center
+    space.add_point(center, dxfattribs={"layer": "SLD_TBD"})
     space.add_lwpolyline(
         [
             (x - width / 2, y - height / 2),
@@ -618,6 +778,30 @@ def _add_tbd_marker(
     space.add_text(
         "TBD",
         dxfattribs={"layer": "SLD_TBD", "height": 5.0, "insert": (x + width / 2 + 3, y - 2)},
+    )
+
+
+def _add_tap_marker(space: Any, position: tuple[float, float]) -> None:
+    space.add_circle(
+        position,
+        radius=1.8,
+        dxfattribs={"layer": "SLD_TAPS"},
+    )
+
+
+def _add_bus_marker(space: Any, position: tuple[float, float]) -> None:
+    space.add_point(position, dxfattribs={"layer": "SLD_BUS"})
+
+
+def _add_external_marker(space: Any, position: tuple[float, float], label: str) -> None:
+    space.add_point(position, dxfattribs={"layer": "SLD_EXTERNAL"})
+    space.add_text(
+        label,
+        dxfattribs={
+            "layer": "SLD_EXTERNAL_LABEL",
+            "height": 5.0,
+            "insert": (position[0] + 8.0, position[1] - 2.0),
+        },
     )
 
 
@@ -646,7 +830,7 @@ def _slot_kind(resolved: ResolvedTemplate, slot_id: str | None) -> str | None:
 
 def _draw_branch(
     space: Any,
-    library: ezdxf.EzDxf,
+    libraries: SymbolLibraries,
     branch: dict[str, Any],
     node: tuple[float, float],
     resolved: ResolvedTemplate,
@@ -673,12 +857,13 @@ def _draw_branch(
     if devices is None:
         endpoint = _place_single_terminal_block(
             space,
-            library,
+            libraries,
             branch["symbol"],
             branch["terminal"],
             node,
             (sign, 0.0),
             rotation=90.0 if sign > 0 else -90.0,
+            role=branch["id"],
         )
         return
     current = node
@@ -687,12 +872,13 @@ def _draw_branch(
         if "terminal" in device:
             endpoint = _place_single_terminal_block(
                 space,
-                library,
+                libraries,
                 device["symbol"],
                 device["terminal"],
                 current,
                 (sign, 0.0),
                 rotation=rotation,
+                role=device["id"],
             )
             if index < len(devices) - 1:
                 raise BayTemplateError(
@@ -704,12 +890,13 @@ def _draw_branch(
             desired_input = (current[0] + sign * 30.0, current[1])
             current = _place_series_block(
                 space,
-                library,
+                libraries,
                 device["symbol"],
                 device["inner_terminal"],
                 device["outer_terminal"],
                 desired_input,
                 rotation=rotation,
+                role=device["id"],
             )
             _add_wire(
                 space,
@@ -721,7 +908,7 @@ def _draw_branch(
 
 def _draw_path_device(
     space: Any,
-    library: ezdxf.EzDxf,
+    libraries: SymbolLibraries,
     item: dict[str, Any],
     current: tuple[float, float],
     resolved: ResolvedTemplate,
@@ -738,6 +925,8 @@ def _draw_path_device(
         if state == "TBD":
             endpoint = (current[0], current[1] - 34.0)
             _add_wire(space, current, endpoint, "SLD_WIRES")
+            space.add_point(current, dxfattribs={"layer": "SLD_TBD"})
+            space.add_point(endpoint, dxfattribs={"layer": "SLD_TBD"})
             _add_tbd_marker(
                 space,
                 ((current[0] + endpoint[0]) / 2, (current[1] + endpoint[1]) / 2),
@@ -747,19 +936,28 @@ def _draw_path_device(
     if "terminal" in item:
         return _place_single_terminal_block(
             space,
-            library,
+            libraries,
             item["symbol"],
             item["terminal"],
             current,
             (0.0, -1.0),
+            role=item["id"],
         )
+    detail = None
+    if item["symbol"] == "legend-current-transformer":
+        slot = resolved.values.get(f"{item['id']}.core_count")
+        if slot is not None:
+            value = slot["value"]
+            detail = "cores: TBD" if value is None or value == "TBD" else f"cores: {value}"
     return _place_series_block(
         space,
-        library,
+        libraries,
         item["symbol"],
         item["inner_terminal"],
         item["outer_terminal"],
         current,
+        role=item["id"],
+        detail=detail,
     )
 
 
@@ -770,15 +968,41 @@ def _add_template_layers(doc: ezdxf.EzDxf) -> None:
         ("SLD_WIRES", 4),
         ("SLD_TEXT", 7),
         ("SLD_TBD", 1),
+        ("SLD_DEVICE_LABEL", 7),
+        ("SLD_TAPS", 2),
+        ("SLD_BUS", 4),
+        ("SLD_EXTERNAL", 3),
+        ("SLD_EXTERNAL_LABEL", 3),
     ):
         if name not in doc.layers:
             doc.layers.new(name, dxfattribs={"color": color, "lineweight": 25})
 
 
+@contextmanager
+def _fixed_preview_metadata():
+    with _PREVIEW_METADATA_LOCK:
+        previous = ezdxf.options.write_fixed_meta_data_for_testing
+        ezdxf.options.write_fixed_meta_data_for_testing = True
+        try:
+            yield
+        finally:
+            ezdxf.options.write_fixed_meta_data_for_testing = previous
+
+
+def _new_preview_document() -> ezdxf.EzDxf:
+    with _fixed_preview_metadata():
+        return ezdxf.new("R2018")
+
+
+def _save_preview_document(doc: ezdxf.EzDxf, path: str | Path) -> None:
+    with _fixed_preview_metadata():
+        doc.saveas(path)
+
+
 def render_template_preview(
     template_set_name: str,
     template: dict[str, Any],
-    library: ezdxf.EzDxf,
+    libraries: SymbolLibraries,
     *,
     profile: dict[str, Any] | None = None,
 ) -> ezdxf.EzDxf:
@@ -789,7 +1013,7 @@ def render_template_preview(
         profile or {"schema_version": 1, "values": {}},
         allow_required_tbd=True,
     )
-    doc = ezdxf.new("R2018")
+    doc = _new_preview_document()
     _add_template_layers(doc)
     space = doc.modelspace()
     tbd_markers: list[str] = []
@@ -800,15 +1024,17 @@ def render_template_preview(
     if selector:
         selector_current = _place_series_block(
             space,
-            library,
+            libraries,
             selector["symbol"],
             selector["inner_terminal"],
             selector["outer_terminal"],
             current,
+            role="selector DS",
         )
+        _add_tap_marker(space, selector_current)
         _draw_branch(
             space,
-            library,
+            libraries,
             selector["earthing_branch"],
             selector_current,
             resolved,
@@ -817,7 +1043,7 @@ def render_template_preview(
         current = selector_current
         space.add_text(
             "ONE SELECTOR SHOWN; REPEAT PER DECLARED BUS CONNECTION",
-            dxfattribs={"layer": "SLD_TEXT", "height": 4.0, "insert": (45.0, 105.0)},
+            dxfattribs={"layer": "SLD_TEXT", "height": 4.0, "insert": (70.0, 165.0)},
         )
 
     if connection_mode == "selector_bank" or connection_mode in {
@@ -826,6 +1052,7 @@ def render_template_preview(
         "section_endpoints",
     }:
         _add_wire(space, (0.0, 155.0), bus_connection, "SLD_WIRES")
+        _add_bus_marker(space, (0.0, 155.0))
         start_label = (
             "BUS CONNECTION"
             if connection_mode != "section_endpoints"
@@ -835,7 +1062,8 @@ def render_template_preview(
         start_label = "CONNECTION"
     if template.get("busbar_branches"):
         for branch in template["busbar_branches"]:
-            _draw_branch(space, library, branch, current, resolved, tbd_markers)
+            _add_tap_marker(space, current)
+            _draw_branch(space, libraries, branch, current, resolved, tbd_markers)
     space.add_text(
         start_label,
         dxfattribs={"layer": "SLD_TEXT", "height": 5.0, "insert": (12.0, 154.0)},
@@ -847,11 +1075,12 @@ def render_template_preview(
             tap_node = (current[0], current[1] - 30.0)
             _add_wire(space, current, tap_node, "SLD_WIRES")
             current = tap_node
+            _add_tap_marker(space, current)
             for branch in item.get("branches", []):
-                _draw_branch(space, library, branch, current, resolved, tbd_markers)
+                _draw_branch(space, libraries, branch, current, resolved, tbd_markers)
         elif item.get("kind") == "device":
             current = _draw_path_device(
-                space, library, item, current, resolved, tbd_markers
+                space, libraries, item, current, resolved, tbd_markers
             )
             if "terminal" in item:
                 terminal_end = True
@@ -869,14 +1098,7 @@ def render_template_preview(
             if connection_mode == "section_endpoints"
             else "EXTERNAL / TRANSFORMER CONNECTION"
         )
-        space.add_text(
-            end_label,
-            dxfattribs={
-                "layer": "SLD_TEXT",
-                "height": 5.0,
-                "insert": (12.0, end_point[1] - 6.0),
-            },
-        )
+        _add_external_marker(space, end_point, end_label)
 
     transformer_note = (
         "TRANSFORMER SHOWN SEPARATELY"
@@ -910,14 +1132,14 @@ def render_template_preview(
 
 def render_transformer_preview(
     transformer_template: dict[str, Any],
-    library: ezdxf.EzDxf,
+    libraries: SymbolLibraries,
 ) -> ezdxf.EzDxf:
     """Render the shared transformer once with an explicit HV/LV terminal map."""
-    doc = ezdxf.new("R2018")
+    doc = _new_preview_document()
     _add_template_layers(doc)
     space = doc.modelspace()
     symbol = transformer_template["symbol"]
-    points = _connection_map(library, symbol)
+    points = _connection_map(libraries, symbol)
     terminal_map = transformer_template["terminal_map"]
     for side in ("hv", "lv"):
         if terminal_map[side] not in points:
@@ -925,7 +1147,15 @@ def render_transformer_preview(
                 f"{transformer_template['template_id']}.terminal_map.{side}: "
                 f"symbol {symbol!r} has no point {terminal_map[side]!r}"
             )
-    space.add_blockref(symbol, (0.0, 0.0), dxfattribs={"layer": "SLD_DEVICES"})
+    _add_preview_blockref(
+        space,
+        libraries,
+        symbol,
+        (0.0, 0.0),
+        layer="SLD_DEVICES",
+        rotation=0.0,
+        role="shared two-winding transformer",
+    )
     hv = points[terminal_map["hv"]]
     lv = points[terminal_map["lv"]]
     hv_world = (hv.x_mm, hv.y_mm)
@@ -934,14 +1164,8 @@ def render_transformer_preview(
     lv_end = (lv_world[0], lv_world[1] - 35.0)
     _add_wire(space, hv_world, hv_end, "SLD_WIRES")
     _add_wire(space, lv_world, lv_end, "SLD_WIRES")
-    space.add_text(
-        "HV",
-        dxfattribs={"layer": "SLD_TEXT", "height": 5.0, "insert": (12.0, hv_end[1])},
-    )
-    space.add_text(
-        "OUTGOING / LV",
-        dxfattribs={"layer": "SLD_TEXT", "height": 5.0, "insert": (12.0, lv_end[1] - 6.0)},
-    )
+    _add_external_marker(space, hv_end, "HV CONNECTION")
+    _add_external_marker(space, lv_end, "OUTGOING / LV CONNECTION")
     space.add_text(
         f"DRAFT TRANSFORMER TEMPLATE: {transformer_template['template_id']}",
         dxfattribs={"layer": "SLD_TBD", "height": 7.0, "insert": (-80.0, 85.0)},
@@ -962,7 +1186,11 @@ def generate_template_previews(
     """Generate an editable DRAFT preview DXF for each template in the assets."""
     target_dir = Path(output_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
-    library = load_symbol_library(symbol_set)
+    libraries: dict[str, ezdxf.EzDxf] = {}
+    if symbol_set != "legend":
+        libraries[symbol_set] = load_symbol_library(symbol_set)
+    libraries.setdefault("legend", load_symbol_library("legend"))
+    libraries.setdefault("draft-switchgear", load_symbol_library("draft-switchgear"))
     outputs: list[Path] = []
     transformer_template_ids: set[str] = set()
     for path in sorted(TEMPLATE_SETS_DIR.glob("*.json")):
@@ -972,18 +1200,18 @@ def generate_template_previews(
             transformer_template_ids.add(transformer_template_id)
         for template in template_set["templates"]:
             document = render_template_preview(
-                template_set["template_set"], template, library
+                template_set["template_set"], template, libraries
             )
             filename = f"{template_set['template_set']}--{template['id'].replace('.', '-')}.dxf"
             output = target_dir / filename
-            document.saveas(output)
+            _save_preview_document(document, output)
             outputs.append(output)
     for template_id in sorted(transformer_template_ids):
         transformer = load_transformer_template(template_id)
-        transformer_doc = render_transformer_preview(transformer, library)
+        transformer_doc = render_transformer_preview(transformer, libraries)
         filename = f"{template_id.replace('.', '-').replace('_', '-')}-draft.dxf"
         transformer_output = target_dir / filename
-        transformer_doc.saveas(transformer_output)
+        _save_preview_document(transformer_doc, transformer_output)
         outputs.append(transformer_output)
     return outputs
 

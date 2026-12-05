@@ -39,7 +39,7 @@
         ] },
         { "kind": "tap", "id": "vt_tap", "branches": [
           { "id": "line_vt", "side": "right", "devices": [
-            { "id": "vt_isolating_link", "symbol": "legend-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
+            { "id": "vt_isolating_link", "symbol": "draft-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
             { "id": "vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
           ] }
         ] },
@@ -91,7 +91,7 @@
         ] },
         { "kind": "tap", "id": "vt_tap", "branches": [
           { "id": "line_vt", "side": "right", "devices": [
-            { "id": "vt_isolating_link", "symbol": "legend-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
+            { "id": "vt_isolating_link", "symbol": "draft-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
             { "id": "vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
           ] }
         ] },
@@ -221,7 +221,7 @@
       "bay_type": "bus_vt",
       "connection_mode": "single_bus_connection",
       "path": [
-        { "kind": "device", "id": "vt_isolating_link", "symbol": "legend-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "vt_isolating_link", "symbol": "draft-isolating-link", "inner_terminal": "t1", "outer_terminal": "t2" },
         { "kind": "device", "id": "vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
       ],
       "busbar_branches": [

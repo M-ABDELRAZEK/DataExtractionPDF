@@ -180,21 +180,23 @@ template`; no substitute template is selected.
 ## Symbols
 
 The `legend` source is under `assets/symbols/legend/source/`; the compiled
-DXF is generated from that source. This Phase 3 adds three original,
-explicitly marked DRAFT symbols:
+DXF is generated from that source. Three original candidate symbols for these
+templates live in the separate `draft-switchgear` set:
 
 | Symbol | Purpose and distinction |
 |---|---|
-| `legend-withdrawable-circuit-breaker` | Original breaker body with withdrawable carriage rails; not the ordinary CB symbol |
-| `legend-fuse` | Original inline fuse diamond |
-| `legend-isolating-link` | Original removable-link blade and pivot; not a disconnector substitute |
+| `draft-withdrawable-circuit-breaker` | Original breaker body with withdrawable carriage rails; not the ordinary CB symbol |
+| `draft-fuse` | Original inline fuse diamond |
+| `draft-isolating-link` | Original removable-link blade and pivot; not a disconnector substitute |
 
 A three-winding transformer symbol is still missing. Proposed original design:
 a common transformer core with three visibly separate winding groups and
 named `hv`, `outgoing`, and `tertiary` terminals. It is not added yet because
-the station model cannot express the tertiary connection. Symbols remain
-replaceable by compiling another named symbol set whose block IDs satisfy the
-selected template data.
+the station model cannot express the tertiary connection. These three symbols
+are marked DRAFT in their source names and `STATUS.json`; they are not covered
+by the legend owner's approval and do not use the `legend-` namespace. Symbols
+remain replaceable by compiling another named symbol set whose block IDs
+satisfy the selected template data.
 
 ## Generate and inspect previews
 
@@ -206,10 +208,14 @@ python -m cad.bay_templates
 
 This writes one editable DXF per template to
 `assets/bay_templates/previews/`, including the shared transformer template.
-The output contains connected symbol blocks, wire entities, a DRAFT title,
-and visible TBD placeholders/list where the template has unresolved optional
-slots. These are generated preview files and may be regenerated; they are not
-user station drawings. Choose another installed symbol set with:
+This generated-output directory is ignored by git and can be recreated.
+Each device is an `INSERT` with its non-empty block definition embedded in the
+same DXF; named connection points are restored on imported blocks. Wires meet
+those connection points, every tap has a dot, and each device has a role label.
+The output also contains a DRAFT title and visible TBD placeholders/list where
+the template has unresolved optional slots. Missing or empty symbol blocks
+stop generation with an error. These generated preview files may be recreated;
+they are not user station drawings. Choose another installed symbol set with:
 
 ```powershell
 python -m cad.bay_templates --symbol-set vendor-a

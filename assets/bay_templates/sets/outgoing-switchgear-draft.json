@@ -12,14 +12,14 @@
       "connection_mode": "single_bus_connection",
       "path": [
         { "kind": "device", "id": "ct_inner", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
-        { "kind": "device", "id": "withdrawable_cb", "symbol": "legend-withdrawable-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "withdrawable_cb", "symbol": "draft-withdrawable-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
         { "kind": "device", "id": "ct_outer", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
         { "kind": "tap", "id": "es_tap", "branches": [
           { "id": "transformer_lv_es", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
         ] },
         { "kind": "tap", "id": "fused_vt_tap", "branches": [
           { "id": "transformer_lv_fused_vt", "side": "right", "devices": [
-            { "id": "vt_fuse", "symbol": "legend-fuse", "inner_terminal": "t1", "outer_terminal": "t2" },
+            { "id": "vt_fuse", "symbol": "draft-fuse", "inner_terminal": "t1", "outer_terminal": "t2" },
             { "id": "vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
           ] }
         ] }
@@ -36,7 +36,7 @@
       "connection_mode": "single_bus_connection",
       "path": [
         { "kind": "device", "id": "ct_inner", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
-        { "kind": "device", "id": "withdrawable_cb", "symbol": "legend-withdrawable-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "withdrawable_cb", "symbol": "draft-withdrawable-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
         { "kind": "device", "id": "ct_outer", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
         { "kind": "tap", "id": "es_tap", "branches": [
           { "id": "outgoing_es", "symbol": "legend-earthing-switch", "terminal": "t1", "side": "right" }
@@ -55,7 +55,7 @@
       "connection_mode": "section_endpoints",
       "path": [
         { "kind": "device", "id": "ct_inner", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" },
-        { "kind": "device", "id": "withdrawable_cb", "symbol": "legend-withdrawable-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "withdrawable_cb", "symbol": "draft-withdrawable-circuit-breaker", "inner_terminal": "t1", "outer_terminal": "t2" },
         { "kind": "device", "id": "ct_outer", "symbol": "legend-current-transformer", "inner_terminal": "t1", "outer_terminal": "t2" }
       ],
       "slots": {
@@ -69,7 +69,7 @@
       "bay_type": "bus_vt",
       "connection_mode": "single_bus_connection",
       "path": [
-        { "kind": "device", "id": "vt_fuse", "symbol": "legend-fuse", "inner_terminal": "t1", "outer_terminal": "t2" },
+        { "kind": "device", "id": "vt_fuse", "symbol": "draft-fuse", "inner_terminal": "t1", "outer_terminal": "t2" },
         { "kind": "device", "id": "vt", "symbol": "legend-voltage-transformer", "terminal": "t1" }
       ],
       "busbar_branches": [

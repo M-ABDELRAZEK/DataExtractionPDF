@@ -70,10 +70,11 @@ The set loader reads the compiled DXF and validates its named connection
 points against that set's source JSON. If the DXF is stale, regenerate it
 before drawing.
 
-The legend also contains three original, clearly marked DRAFT symbols added
-for the bay-template previews: `legend-withdrawable-circuit-breaker`,
-`legend-fuse`, and `legend-isolating-link`. They are separate from the ordinary
-circuit breaker and disconnector symbols and are not engineer-approved.
+The three original candidate symbols for bay-template previews live in the
+separate `draft-switchgear` set, not in the approved `legend` set:
+`draft-withdrawable-circuit-breaker`, `draft-fuse`, and
+`draft-isolating-link`. The set is marked DRAFT and is not covered by the
+legend owner's approval.
 
 ## DXF styling
 

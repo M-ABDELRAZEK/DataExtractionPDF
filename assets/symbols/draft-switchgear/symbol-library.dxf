@@ -493,19 +493,19 @@ $SKPOLY
   9
 $TDCREATE
  40
-2461380.879733796
+2451545.0
   9
 $TDUCREATE
  40
-2458532.153996898
+2451545.0
   9
 $TDUPDATE
  40
-2461380.879733796
+2451545.0
   9
 $TDUUPDATE
  40
-2458532.1544311
+2451545.0
   9
 $TDINDWG
  40
@@ -553,7 +553,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-3E
+58
   9
 $SURFTAB1
  70
@@ -933,11 +933,11 @@ $PSTYLEMODE
   9
 $FINGERPRINTGUID
   2
-{A957BE65-F986-4937-A51F-2A79F9349E7E}
+{00000000-0000-0000-0000-000000000000}
   9
 $VERSIONGUID
   2
-{8AA7C2C8-8B48-429D-AA82-57F619534A82}
+{00000000-0000-0000-0000-000000000000}
   9
 $EXTNAMES
 290
@@ -1553,7 +1553,7 @@ LAYER
 100
 AcDbSymbolTable
  70
-6
+4
   0
 LAYER
   5
@@ -1573,7 +1573,7 @@ AcDbLayerTableRecord
   6
 Continuous
 370
--3
+25
 390
 13
 347
@@ -1615,7 +1615,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-SLD_DEVICES
+SLD_CATALOGUE
  70
 0
  62
@@ -1639,55 +1639,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-SLD_WIRES
- 70
-0
- 62
-4
-  6
-Continuous
-370
-25
-390
-13
-347
-21
-  0
-LAYER
-  5
-31
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-SLD_TEXT
- 70
-0
- 62
-7
-  6
-Continuous
-370
-25
-390
-13
-347
-21
-  0
-LAYER
-  5
-32
-330
-1
-100
-AcDbSymbolTableRecord
-100
-AcDbLayerTableRecord
-  2
-SLD_TBD
+SLD_CATALOGUE_POINTS
  70
 0
  62
@@ -1783,7 +1735,7 @@ APPID
 100
 AcDbSymbolTable
  70
-3
+4
   0
 APPID
   5
@@ -1801,7 +1753,21 @@ ACAD
   0
 APPID
   5
-3B
+31
+330
+3
+100
+AcDbSymbolTableRecord
+100
+AcDbRegAppTableRecord
+  2
+SLD_CONNECTION
+ 70
+0
+  0
+APPID
+  5
+55
 330
 3
 100
@@ -1815,7 +1781,7 @@ HATCHBACKGROUNDCOLOR
   0
 APPID
   5
-3C
+56
 330
 3
 100
@@ -1991,7 +1957,7 @@ BLOCK_RECORD
 100
 AcDbSymbolTable
  70
-2
+5
   0
 BLOCK_RECORD
   5
@@ -2026,6 +1992,66 @@ AcDbBlockTableRecord
 *Paper_Space
 340
 1E
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+32
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+draft-fuse
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+3D
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+draft-isolating-link
+340
+0
+ 70
+0
+280
+1
+281
+0
+  0
+BLOCK_RECORD
+  5
+46
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+draft-withdrawable-circuit-breaker
+340
+0
  70
 0
 280
@@ -2117,33 +2143,59 @@ AcDbEntity
 100
 AcDbBlockEnd
   0
-ENDSEC
-  0
-SECTION
+BLOCK
+  5
+33
+330
+32
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
   2
-ENTITIES
+draft-fuse
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+draft-fuse
+  1
+
   0
 LINE
   5
 35
 330
-17
+32
 100
 AcDbEntity
   8
-SLD_WIRES
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
 100
 AcDbLine
  10
 0.0
  20
-24.867
+20.0
  30
 0.0
  11
 0.0
  21
-59.867000000000004
+5.0
  31
 0.0
   0
@@ -2151,121 +2203,829 @@ LINE
   5
 36
 330
-17
+32
 100
 AcDbEntity
   8
-SLD_WIRES
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
 100
 AcDbLine
  10
 0.0
  20
--24.867
+5.0
+ 30
+0.0
+ 11
+5.0
+ 21
+-0.0
+ 31
+0.0
+  0
+LINE
+  5
+37
+330
+32
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+5.0
+ 20
+-0.0
  30
 0.0
  11
 0.0
  21
--59.867000000000004
+-5.0
  31
 0.0
   0
-TEXT
-  5
-37
-330
-17
-100
-AcDbEntity
-  8
-SLD_TEXT
-100
-AcDbText
- 10
-12.0
- 20
-59.867000000000004
- 30
-0.0
- 40
-5.0
-  1
-HV
-100
-AcDbText
-  0
-TEXT
+LINE
   5
 38
 330
-17
+32
 100
 AcDbEntity
   8
-SLD_TEXT
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
 100
-AcDbText
+AcDbLine
  10
-12.0
+0.0
  20
--65.867
+-5.0
  30
 0.0
- 40
-5.0
-  1
-OUTGOING / LV
-100
-AcDbText
+ 11
+-5.0
+ 21
+-0.0
+ 31
+0.0
   0
-TEXT
+LINE
   5
 39
 330
-17
+32
 100
 AcDbEntity
   8
-SLD_TBD
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
 100
-AcDbText
+AcDbLine
  10
--80.0
+-5.0
  20
-85.0
+-0.0
  30
 0.0
- 40
-7.0
-  1
-DRAFT TRANSFORMER TEMPLATE: transformer.two_winding
-100
-AcDbText
+ 11
+0.0
+ 21
+5.0
+ 31
+0.0
   0
-TEXT
+LINE
   5
 3A
 330
-17
+32
 100
 AcDbEntity
   8
-SLD_TBD
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
 100
-AcDbText
+AcDbLine
  10
-35.0
+0.0
  20
-65.0
+-5.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-20.0
+ 31
+0.0
+  0
+POINT
+  5
+3B
+330
+32
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+3C
+330
+32
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+34
+330
+32
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+3E
+330
+3D
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+draft-isolating-link
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+draft-isolating-link
+  1
+
+  0
+LINE
+  5
+40
+330
+3D
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+ 11
+0.0
+ 21
+7.0
+ 31
+0.0
+  0
+LINE
+  5
+41
+330
+3D
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-7.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-20.0
+ 31
+0.0
+  0
+LINE
+  5
+42
+330
+3D
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+7.0
+ 30
+0.0
+ 11
+6.0
+ 21
+-5.0
+ 31
+0.0
+  0
+CIRCLE
+  5
+43
+330
+3D
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbCircle
+ 10
+0.0
+ 20
+7.0
  30
 0.0
  40
-4.0
-  1
-Optional SA / neutral equipment is not drawn until attachment nodes are approved.
+1.0
+  0
+POINT
+  5
+44
+330
+3D
 100
-AcDbText
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+45
+330
+3D
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+3F
+330
+3D
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+47
+330
+46
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+draft-withdrawable-circuit-breaker
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+draft-withdrawable-circuit-breaker
+  1
+
+  0
+LINE
+  5
+49
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+ 11
+0.0
+ 21
+8.0
+ 31
+0.0
+  0
+LINE
+  5
+4A
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-7.0
+ 20
+8.0
+ 30
+0.0
+ 11
+7.0
+ 21
+8.0
+ 31
+0.0
+  0
+LINE
+  5
+4B
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.0
+ 20
+8.0
+ 30
+0.0
+ 11
+7.0
+ 21
+-8.0
+ 31
+0.0
+  0
+LINE
+  5
+4C
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.0
+ 20
+-8.0
+ 30
+0.0
+ 11
+-7.0
+ 21
+-8.0
+ 31
+0.0
+  0
+LINE
+  5
+4D
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-7.0
+ 20
+-8.0
+ 30
+0.0
+ 11
+-7.0
+ 21
+8.0
+ 31
+0.0
+  0
+LINE
+  5
+4E
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+0.0
+ 20
+-8.0
+ 30
+0.0
+ 11
+0.0
+ 21
+-20.0
+ 31
+0.0
+  0
+LINE
+  5
+4F
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-10.0
+ 20
+11.0
+ 30
+0.0
+ 11
+-7.0
+ 21
+11.0
+ 31
+0.0
+  0
+LINE
+  5
+50
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.0
+ 20
+11.0
+ 30
+0.0
+ 11
+10.0
+ 21
+11.0
+ 31
+0.0
+  0
+LINE
+  5
+51
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+-10.0
+ 20
+-11.0
+ 30
+0.0
+ 11
+-7.0
+ 21
+-11.0
+ 31
+0.0
+  0
+LINE
+  5
+52
+330
+46
+100
+AcDbEntity
+  8
+0
+  6
+CONTINUOUS
+ 62
+0
+370
+-2
+100
+AcDbLine
+ 10
+7.0
+ 20
+-11.0
+ 30
+0.0
+ 11
+10.0
+ 21
+-11.0
+ 31
+0.0
+  0
+POINT
+  5
+53
+330
+46
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t1
+1000
+n
+  0
+POINT
+  5
+54
+330
+46
+100
+AcDbEntity
+  8
+0
+ 62
+0
+370
+-2
+100
+AcDbPoint
+ 10
+0.0
+ 20
+-20.0
+ 30
+0.0
+1001
+SLD_CONNECTION
+1000
+t2
+1000
+s
+  0
+ENDBLK
+  5
+48
+330
+46
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
   0
 ENDSEC
   0
@@ -3257,7 +4017,7 @@ CREATED_BY_EZDXF
   3
 WRITTEN_BY_EZDXF
 350
-3D
+57
   0
 DICTIONARYVAR
   5
@@ -3269,11 +4029,11 @@ DictionaryVariables
 280
 0
   1
-1.4.5 @ 2026-12-05T19:06:49.699210+00:00
+0.0 @ 2000-01-01T00:00:00.000000+00:00
   0
 DICTIONARYVAR
   5
-3D
+57
 330
 2D
 100
@@ -3281,7 +4041,7 @@ DictionaryVariables
 280
 0
   1
-1.4.5 @ 2026-12-05T19:06:49.700667+00:00
+0.0 @ 2000-01-01T00:00:00.000000+00:00
   0
 ENDSEC
   0

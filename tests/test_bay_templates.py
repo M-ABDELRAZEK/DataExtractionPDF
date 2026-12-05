@@ -110,7 +110,7 @@ def test_cable_transformer_and_outgoing_sequences_keep_separate_transformer_and_
     ]
     fused_vt = transformer_lv["path"][-1]["branches"][0]
     assert [device["symbol"] for device in fused_vt["devices"]] == [
-        "legend-fuse",
+        "draft-fuse",
         "legend-voltage-transformer",
     ]
     assert all(
@@ -226,7 +226,12 @@ def test_optional_absent_devices_are_omitted_and_tbd_devices_are_not_counted_as_
 def test_unknown_parameter_is_listed_without_becoming_a_presence_placeholder():
     template = _template("gis-double-bus-draft", "line.overhead")
     doc = render_template_preview(
-        "gis-double-bus-draft", template, load_symbol_library("legend")
+        "gis-double-bus-draft",
+        template,
+        {
+            "legend": load_symbol_library("legend"),
+            "draft-switchgear": load_symbol_library("draft-switchgear"),
+        },
     )
     space = doc.modelspace()
     assert len(space.query("LWPOLYLINE[layer=='SLD_TBD']")) == 1
@@ -279,7 +284,6 @@ def test_unapproved_bay_types_fail_with_clear_no_template_error(bay_type):
 def test_preview_generation_writes_reopenable_draft_dxfs(tmp_path):
     paths = generate_template_previews(tmp_path)
     assert len(paths) == 12
-    library = load_symbol_library("legend")
     for path in paths:
         doc = ezdxf.readfile(path)
         assert doc.header["$INSUNITS"] == 4
@@ -287,10 +291,272 @@ def test_preview_generation_writes_reopenable_draft_dxfs(tmp_path):
         assert doc.modelspace().query("TEXT[layer=='SLD_TBD']")
         assert doc.layers.has_entry("SLD_TBD")
         assert doc.layers.get("SLD_TBD").dxf.color == 1
-        _assert_block_connection_points_touch_wires_or_adjacent_symbols(doc, library)
+        _assert_block_connection_points_touch_wires_or_adjacent_symbols(doc)
+        if "line-overhead" in path.name or "line-cable" in path.name:
+            labels = [
+                text.dxf.text
+                for text in doc.modelspace().query("TEXT[layer=='SLD_DEVICE_LABEL']")
+            ]
+            expected_ct_labels = 3 if "line-overhead" in path.name else 2
+            assert (
+                sum("CORES: TBD" in label.upper() for label in labels)
+                == expected_ct_labels
+            )
 
 
-def _assert_block_connection_points_touch_wires_or_adjacent_symbols(doc, library):
+def test_preview_generation_is_byte_deterministic(tmp_path):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first_paths = generate_template_previews(first)
+    second_paths = generate_template_previews(second)
+    assert {path.name for path in first_paths} == {path.name for path in second_paths}
+    for path in first_paths:
+        assert path.read_bytes() == (second / path.name).read_bytes(), path.name
+
+
+def test_missing_or_empty_symbol_blocks_raise_clear_errors():
+    template = _template("outgoing-switchgear-draft", "outgoing")
+    library = load_symbol_library("legend")
+    with pytest.raises(BayTemplateError, match="missing from the selected symbol sets"):
+        render_template_preview(
+            "outgoing-switchgear-draft",
+            template,
+            {"legend": library},
+        )
+
+    empty_library = ezdxf.new()
+    empty_library.blocks.new("draft-fuse")
+    with pytest.raises(BayTemplateError, match="exists but is empty"):
+        render_template_preview(
+            "outgoing-switchgear-draft",
+            _template("outgoing-switchgear-draft", "bus_vt"),
+            {
+                "legend": library,
+                "empty": empty_library,
+            },
+        )
+
+
+EXPECTED_PREVIEW_BLOCKS = {
+    "gis-double-bus-draft--line-overhead.dxf": [
+        "legend-disconnector",
+        "legend-current-transformer",
+        "legend-circuit-breaker",
+        "legend-current-transformer",
+        "legend-earthing-switch",
+        "legend-disconnector",
+        "legend-high-speed-earthing-switch",
+        "draft-isolating-link",
+        "legend-voltage-transformer",
+        "legend-sf6-air-bushing",
+        "legend-current-transformer",
+        "legend-surge-arrester",
+        "legend-ohl-feeder",
+    ],
+    "gis-double-bus-draft--line-cable.dxf": [
+        "legend-disconnector",
+        "legend-current-transformer",
+        "legend-circuit-breaker",
+        "legend-current-transformer",
+        "legend-earthing-switch",
+        "legend-disconnector",
+        "legend-high-speed-earthing-switch",
+        "draft-isolating-link",
+        "legend-voltage-transformer",
+        "legend-sf6-cable-compartment",
+        "legend-cable-sealing-end",
+    ],
+    "gis-double-bus-draft--transformer_hv.dxf": [
+        "legend-disconnector",
+        "legend-current-transformer",
+        "legend-circuit-breaker",
+        "legend-current-transformer",
+        "legend-earthing-switch",
+        "legend-voltage-transformer",
+        "legend-sf6-air-bushing",
+        "legend-surge-arrester",
+    ],
+    "gis-double-bus-draft--bus_coupler.dxf": [
+        "legend-disconnector",
+        "legend-earthing-switch",
+        "legend-current-transformer",
+        "legend-circuit-breaker",
+        "legend-current-transformer",
+        "legend-earthing-switch",
+        "legend-disconnector",
+    ],
+    "gis-double-bus-draft--section_link-breaker.dxf": [
+        "legend-disconnector",
+        "legend-earthing-switch",
+        "legend-current-transformer",
+        "legend-circuit-breaker",
+        "legend-current-transformer",
+        "legend-earthing-switch",
+        "legend-disconnector",
+    ],
+    "gis-double-bus-draft--section_link-disconnector.dxf": [
+        "legend-disconnector",
+        "legend-disconnector",
+    ],
+    "gis-double-bus-draft--bus_vt.dxf": [
+        "draft-isolating-link",
+        "legend-voltage-transformer",
+        "legend-earthing-switch",
+    ],
+    "outgoing-switchgear-draft--transformer_lv.dxf": [
+        "legend-current-transformer",
+        "draft-withdrawable-circuit-breaker",
+        "legend-current-transformer",
+        "legend-earthing-switch",
+        "draft-fuse",
+        "legend-voltage-transformer",
+    ],
+    "outgoing-switchgear-draft--outgoing.dxf": [
+        "legend-current-transformer",
+        "draft-withdrawable-circuit-breaker",
+        "legend-current-transformer",
+        "legend-earthing-switch",
+        "legend-cable-sealing-end",
+    ],
+    "outgoing-switchgear-draft--section_link-breaker.dxf": [
+        "legend-current-transformer",
+        "draft-withdrawable-circuit-breaker",
+        "legend-current-transformer",
+    ],
+    "outgoing-switchgear-draft--bus_vt.dxf": [
+        "draft-fuse",
+        "legend-voltage-transformer",
+        "legend-earthing-switch",
+    ],
+    "transformer-two-winding-draft.dxf": ["legend-transformer"],
+}
+
+EXPECTED_PREVIEW_TAP_COUNTS = {
+    "gis-double-bus-draft--line-overhead.dxf": 5,
+    "gis-double-bus-draft--line-cable.dxf": 4,
+    "gis-double-bus-draft--transformer_hv.dxf": 4,
+    "gis-double-bus-draft--bus_coupler.dxf": 2,
+    "gis-double-bus-draft--section_link-breaker.dxf": 2,
+    "gis-double-bus-draft--section_link-disconnector.dxf": 2,
+    "gis-double-bus-draft--bus_vt.dxf": 1,
+    "outgoing-switchgear-draft--transformer_lv.dxf": 2,
+    "outgoing-switchgear-draft--outgoing.dxf": 1,
+    "outgoing-switchgear-draft--section_link-breaker.dxf": 0,
+    "outgoing-switchgear-draft--bus_vt.dxf": 1,
+    "transformer-two-winding-draft.dxf": 0,
+}
+
+
+def test_each_saved_preview_has_expected_blocks_connections_and_tap_dots(tmp_path):
+    paths = generate_template_previews(tmp_path)
+    assert {path.name for path in paths} == set(EXPECTED_PREVIEW_BLOCKS)
+    for path in paths:
+        doc = ezdxf.readfile(path)
+        inserts = list(doc.modelspace().query("INSERT"))
+        actual_names = sorted(insert.dxf.name for insert in inserts)
+        assert actual_names == sorted(EXPECTED_PREVIEW_BLOCKS[path.name]), path.name
+        assert len(doc.modelspace().query("TEXT[layer=='SLD_DEVICE_LABEL']")) == len(
+            inserts
+        ), path.name
+        role_labels = list(doc.modelspace().query("TEXT[layer=='SLD_DEVICE_LABEL']"))
+        label_matches: dict[int, int] = {}
+
+        def find_label_match(insert_index: int, seen: set[int]) -> bool:
+            insert = inserts[insert_index]
+            for label_index, label in enumerate(role_labels):
+                if label_index in seen or math.dist(
+                    (label.dxf.insert.x, label.dxf.insert.y),
+                    (insert.dxf.insert.x, insert.dxf.insert.y),
+                ) >= 120:
+                    continue
+                seen.add(label_index)
+                if label_index not in label_matches or find_label_match(
+                    label_matches[label_index], seen
+                ):
+                    label_matches[label_index] = insert_index
+                    return True
+            return False
+
+        assert all(
+            find_label_match(index, set()) for index in range(len(inserts))
+        ), path.name
+        assert len(
+            doc.modelspace().query("CIRCLE[layer=='SLD_TAPS']")
+        ) == EXPECTED_PREVIEW_TAP_COUNTS[path.name], path.name
+        for insert in inserts:
+            assert insert.dxf.name in doc.blocks, (path.name, insert.dxf.name)
+            assert len(doc.blocks[insert.dxf.name]) > 0, (path.name, insert.dxf.name)
+        _assert_saved_preview_connections(doc)
+
+
+def _assert_saved_preview_connections(doc):
+    space = doc.modelspace()
+    wire_ends = []
+    for line in space.query("LINE[layer=='SLD_WIRES']"):
+        wire_ends.extend(
+            [
+                (line.dxf.start.x, line.dxf.start.y),
+                (line.dxf.end.x, line.dxf.end.y),
+            ]
+        )
+    connection_points = []
+    for insert in space.query("INSERT"):
+        assert insert.dxf.name in doc.blocks and len(doc.blocks[insert.dxf.name]) > 0
+        for point in connection_points_from_block(doc, insert.dxf.name):
+            angle = math.radians(insert.dxf.rotation)
+            x = point.x_mm * math.cos(angle) - point.y_mm * math.sin(angle)
+            y = point.x_mm * math.sin(angle) + point.y_mm * math.cos(angle)
+            connection_points.append(
+                (insert.dxf.insert.x + x, insert.dxf.insert.y + y)
+            )
+    tap_points = [
+        (circle.dxf.center.x, circle.dxf.center.y)
+        for circle in space.query("CIRCLE[layer=='SLD_TAPS']")
+    ]
+    bus_points = [
+        (point.dxf.location.x, point.dxf.location.y)
+        for point in space.query("POINT[layer=='SLD_BUS']")
+    ]
+    tbd_points = [
+        (point.dxf.location.x, point.dxf.location.y)
+        for point in space.query("POINT[layer=='SLD_TBD']")
+    ]
+    external_points = {
+        (point.dxf.location.x, point.dxf.location.y)
+        for point in space.query("POINT[layer=='SLD_EXTERNAL']")
+    }
+    external_labels = [
+        (text.dxf.insert.x, text.dxf.insert.y)
+        for text in space.query("TEXT[layer=='SLD_EXTERNAL_LABEL']")
+    ]
+    assert all(
+        any(math.dist(point, label) < 15 for label in external_labels)
+        for point in external_points
+    )
+    valid_points = (
+        connection_points
+        + tap_points
+        + bus_points
+        + tbd_points
+        + list(external_points)
+    )
+    for endpoint in wire_ends:
+        assert any(math.dist(endpoint, point) < 1e-7 for point in valid_points), (
+            f"wire endpoint {endpoint} is not on a device connection, tap, bus, "
+            "or labelled external end"
+        )
+    for index, point in enumerate(connection_points):
+        assert any(
+            math.dist(point, endpoint) < 1e-7 for endpoint in wire_ends
+        ) or any(
+            other_index != index and math.dist(point, other) < 1e-7
+            for other_index, other in enumerate(connection_points)
+        ), (
+            f"unconnected device connection point: {point}"
+        )
+
+
+def _assert_block_connection_points_touch_wires_or_adjacent_symbols(doc):
     space = doc.modelspace()
     wire_ends = []
     for line in space.query("LINE[layer=='SLD_WIRES']"):
@@ -303,7 +569,7 @@ def _assert_block_connection_points_touch_wires_or_adjacent_symbols(doc, library
     block_points = []
     for insert in space.query("INSERT"):
         angle = math.radians(insert.dxf.rotation)
-        for point in connection_points_from_block(library, insert.dxf.name):
+        for point in connection_points_from_block(doc, insert.dxf.name):
             x = point.x_mm * math.cos(angle) - point.y_mm * math.sin(angle)
             y = point.x_mm * math.sin(angle) + point.y_mm * math.cos(angle)
             block_points.append((insert.dxf.insert.x + x, insert.dxf.insert.y + y))
