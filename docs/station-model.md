@@ -102,16 +102,24 @@ python -m cad.station_model examples/station-double-bus.json
 The command prints `VALID` and unresolved `TBD` fields on success. Invalid JSON
 or topology prints the field-path errors without a traceback and exits nonzero.
 
-## Phase 4 layout/routing notes (not implemented)
+## Layout and routing
 
-The future layout and routing stage must allow bays to connect to sections that
-are not aligned across busbars. It must also reject two section links assigned
-to the same gap between sections. The current station-model validator does not yet
-reject duplicate links across one gap; that validation change is reserved for
-Phase 4 and is not applied here.
+Run the standalone layout stage without extraction or an API:
 
-Phase 4 must also place each transformer once between its explicit HV and
-outgoing-side levels and route both ends; place couplers/section links without
-crossing devices; allow bays to connect to non-aligned sections across
-busbars; and test single-busbar, multi-section double-busbar, multiple-coupler,
-two-transformer, and three-voltage-level synthetic stations.
+```powershell
+python -m cad.layout examples/station-multilevel.json --out output/layout
+```
+
+It writes versioned `layout.json`, `layout-preview.svg`, and
+`layout-report.json`. The layout stage sorts voltage levels by nominal kV,
+preserves declared busbar/section and bay order, uses only explicit
+`bus_connections`, and supports bays whose connections are on non-aligned
+sections across busbars. It places each transformer once and routes both
+explicit ends. Duplicate section links across the same adjacent-section gap
+are rejected by the layout stage; the station-model validator by itself only
+checks each link's endpoint validity.
+
+See [docs/layout.md](layout.md) for the layout rules, output fields, built-in
+geometry checks, and supported scope. Tests use synthetic stations including
+multiple couplers, two transformers, three voltage levels, misaligned
+sections, and 40 or more bays.

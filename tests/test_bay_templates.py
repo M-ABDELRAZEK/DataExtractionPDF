@@ -262,6 +262,36 @@ def test_shared_geometry_expands_selector_bank_to_each_explicit_bus_connection()
     )
 
 
+def test_shared_geometry_places_selector_inputs_at_explicit_coordinates():
+    template = _template("gis-double-bus-draft", "line.overhead")
+    libraries = {
+        "legend": load_symbol_library("legend"),
+        "draft-switchgear": load_symbol_library("draft-switchgear"),
+    }
+    ports = ((-80.0, 400.0), (135.0, 50.0))
+
+    geometry = build_template_geometry(
+        "gis-double-bus-draft",
+        template,
+        libraries,
+        preview_annotations=False,
+        connection_points=ports,
+    )
+    saved_ports = {
+        (round(point.dxf.location.x, 6), round(point.dxf.location.y, 6))
+        for point in geometry.document.modelspace().query("POINT[layer=='SLD_BUS']")
+    }
+    selector_refs = [
+        insert
+        for insert in geometry.document.modelspace().query("INSERT")
+        if insert.dxf.name == "legend-disconnector"
+    ]
+
+    assert geometry.connection_ports == ports
+    assert saved_ports == set(ports)
+    assert len(selector_refs) == 3
+
+
 def test_transformer_is_separate_and_has_explicit_winding_terminal_mapping():
     hv = _template("gis-double-bus-draft", "transformer_hv")
     lv = _template("outgoing-switchgear-draft", "transformer_lv")

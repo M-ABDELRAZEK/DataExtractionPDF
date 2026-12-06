@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Sequence
 
 import ezdxf
 
@@ -45,6 +46,7 @@ def build_template_geometry(
     profile: dict[str, Any] | None = None,
     preview_annotations: bool = True,
     connection_count: int = 1,
+    connection_points: Sequence[Point] | None = None,
 ) -> TemplateGeometry:
     """Build local DXF-backed geometry and its exact model-connection ports."""
     resolved = resolve_template(
@@ -60,21 +62,86 @@ def build_template_geometry(
     current = (0.0, 130.0)
     connection_mode = template.get("connection_mode")
     selector = template.get("selector")
-    if (
-        isinstance(connection_count, bool)
-        or not isinstance(connection_count, int)
-        or connection_count < 1
-    ):
+    if isinstance(connection_count, bool) or not isinstance(connection_count, int) or connection_count < 1:
         raise BayTemplateError(
             f"{template_set_name}.{template['id']}.connection_count: "
             "expected a positive integer"
         )
+    custom_connection_points: list[Point] | None = None
+    if connection_points is not None:
+        custom_connection_points = []
+        for index, point in enumerate(connection_points):
+            if (
+                not isinstance(point, (tuple, list))
+                or len(point) != 2
+                or any(
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    for value in point
+                )
+            ):
+                raise BayTemplateError(
+                    f"{template_set_name}.{template['id']}.connection_points"
+                    f"[{index}]: expected a finite x/y pair"
+                )
+            custom_connection_points.append((float(point[0]), float(point[1])))
+        if not custom_connection_points:
+            raise BayTemplateError(
+                f"{template_set_name}.{template['id']}.connection_points: "
+                "expected at least one point"
+            )
     if connection_mode == "selector_bank" and selector is None:
         raise BayTemplateError(
             f"{template_set_name}.{template['id']}.selector: required for selector_bank"
         )
     selector_inputs: list[Point] = []
-    if selector:
+    if selector and custom_connection_points is not None:
+        if connection_mode != "selector_bank":
+            raise BayTemplateError(
+                f"{template_set_name}.{template['id']}.connection_points: "
+                "custom points are only supported by selector-bank templates"
+            )
+        selector_inputs = custom_connection_points
+        selector_outputs: list[Point] = []
+        for index, port in enumerate(selector_inputs, start=1):
+            inner = (port[0], port[1] - 25.0)
+            _add_wire(space, port, inner, "SLD_WIRES")
+            _add_bus_marker(space, port)
+            selector_current = _place_series_block(
+                space,
+                libraries,
+                selector["symbol"],
+                selector["inner_terminal"],
+                selector["outer_terminal"],
+                inner,
+                role=f"selector DS {index}",
+            )
+            selector_outputs.append(selector_current)
+            _add_tap_marker(space, selector_current)
+            branch = copy.deepcopy(selector["earthing_branch"])
+            branch["id"] = f"{branch['id']}_{index}"
+            _draw_branch(
+                space,
+                libraries,
+                branch,
+                selector_current,
+                resolved,
+                tbd_markers,
+            )
+        join_y = min(point[1] for point in selector_outputs) - 60.0
+        for output in selector_outputs:
+            _add_wire(space, output, (output[0], join_y), "SLD_WIRES")
+        _add_wire(
+            space,
+            (min(0.0, *(point[0] for point in selector_outputs)), join_y),
+            (max(0.0, *(point[0] for point in selector_outputs)), join_y),
+            "SLD_WIRES",
+        )
+        if not any(math.isclose(point[0], 0.0, abs_tol=1e-8) for point in selector_outputs):
+            _add_tap_marker(space, (0.0, join_y))
+        current = (0.0, join_y)
+    elif selector:
         selector_count = connection_count if connection_mode == "selector_bank" else 1
         spacing = 250.0
         offsets = [
@@ -140,9 +207,10 @@ def build_template_geometry(
     bus_port: Point | None = None
     if connection_mode in connection_modes:
         if selector_inputs:
-            for port in selector_inputs:
-                _add_wire(space, port, (port[0], 130.0), "SLD_WIRES")
-                _add_bus_marker(space, port)
+            if custom_connection_points is None:
+                for port in selector_inputs:
+                    _add_wire(space, port, (port[0], 130.0), "SLD_WIRES")
+                    _add_bus_marker(space, port)
             bus_port = selector_inputs[0]
         else:
             bus_port = (0.0, 155.0)
