@@ -36,6 +36,19 @@ _SECTION_GAP_MM = 1100.0
 _BAY_SLOT_MM = 700.0
 _BUSBAR_SPACING_MM = 900.0
 _LEVEL_CLEARANCE_MM = 6000.0
+_TRANSFORMER_TRACK_MARGIN_MM = 180.0
+_TRANSFORMER_TRACK_SPACING_MM = 160.0
+_TRANSFORMER_COLUMN_CLEARANCE_MM = 400.0
+_TRANSFORMER_COLUMN_SOURCE_CLEARANCE_MM = 100.0
+_TRANSFORMER_SOURCE_ESCAPE_MM = 80.0
+_COUPLER_ROUTE_CLEARANCE_MM = 120.0
+_COUPLER_ROUTE_TRACK_SPACING_MM = 100.0
+_SECTION_LABEL_CLEARANCE_MM = 40.0
+_COUPLER_LABEL_CLEARANCE_MM = 50.0
+
+
+def _label_width(text: str) -> float:
+    return len(text) * 6.0 * 0.7
 
 
 class LayoutError(ValueError):
@@ -921,6 +934,8 @@ def build_layout(
     external_endpoints: list[list[float]] = []
     marker_points: list[list[float]] = []
     seen_bus_junctions: set[Point] = set()
+    pending_coupler_routes: list[dict[str, Any]] = []
+    layout_labels: list[tuple[Any, dict[str, Any], dict[str, Any]]] = []
     points_by_section: dict[tuple[str, str, str], Point] = {}
     section_index_by_endpoint: dict[tuple[str, str, str], int] = {}
     section_counts: dict[tuple[str, int], int] = defaultdict(int)
@@ -967,6 +982,24 @@ def build_layout(
     for (level_id, _busbar_id, _section_id), items in couplers_by_section.items():
         for index, (bay_id, connection_index) in enumerate(items):
             coupler_offsets[(bay_id, connection_index)] = 300.0 + index * 600.0
+    coupler_label_widths = {
+        bay["id"]: _label_width(bay.get("name") or bay["id"])
+        for _, level in levels
+        for bay in level["bays"]
+        if bay["type"] == "bus_coupler"
+    }
+    section_label_width = max(
+        (
+            _label_width(link.get("name") or link["id"])
+            for _, level in levels
+            for link in level.get("section_links", [])
+        ),
+        default=0.0,
+    )
+    section_gap = max(
+        _SECTION_GAP_MM,
+        section_label_width + 2.0 * _SECTION_LABEL_CLEARANCE_MM,
+    )
     max_section_count = max(
         (len(busbar["sections"]) for _, level in levels for busbar in level["busbars"]),
         default=1,
@@ -989,12 +1022,27 @@ def build_layout(
                     ),
                     default=0.0,
                 )
+                max_coupler_label_width = max(
+                    (
+                        coupler_label_widths[bay_id]
+                        for bay_id, _connection_index in couplers_by_section.get(
+                            coupler_key, []
+                        )
+                    ),
+                    default=0.0,
+                )
                 required_widths.append(
                     max(
                         _BUSBAR_SEGMENT_MIN_MM,
                         section_counts[(level["id"], section_index)]
                         * _BAY_SLOT_MM,
                         2.0 * (max_coupler_offset + 100.0),
+                        2.0
+                        * (
+                            max_coupler_offset
+                            + _COUPLER_LABEL_CLEARANCE_MM
+                            + max_coupler_label_width
+                        ),
                     )
                 )
         widths.append(max(required_widths, default=_BUSBAR_SEGMENT_MIN_MM))
@@ -1002,14 +1050,29 @@ def build_layout(
     current_x = 0.0
     for width in widths:
         x_positions.append(current_x + width / 2.0)
-        current_x += width + _SECTION_GAP_MM
+        current_x += width + section_gap
+    level_order_index = {
+        level["id"]: index for index, (_, level) in enumerate(levels)
+    }
+    transformer_tracks_by_gap = [0] * max(0, len(levels) - 1)
+    for transformer in model.get("transformers", []):
+        hv_index = level_order_index[transformer["hv"]["voltage_level_id"]]
+        lv_index = level_order_index[transformer["lv"]["voltage_level_id"]]
+        for gap_index in range(hv_index, lv_index):
+            transformer_tracks_by_gap[gap_index] += 1
+    level_clearances = [
+        _LEVEL_CLEARANCE_MM
+        + 2 * track_count * _TRANSFORMER_TRACK_SPACING_MM
+        for track_count in transformer_tracks_by_gap
+    ]
     global_top = 20000.0
     level_y: dict[str, float] = {}
     next_y = global_top
-    for _, level in levels:
+    for level_index, (_, level) in enumerate(levels):
         level_y[level["id"]] = next_y
         vertical_span = max(0, len(level["busbars"]) - 1) * _BUSBAR_SPACING_MM
-        next_y -= vertical_span + _LEVEL_CLEARANCE_MM
+        if level_index < len(level_clearances):
+            next_y -= vertical_span + level_clearances[level_index]
     direction_by_level = {
         level["id"]: ("up" if index == 0 else "down")
         for index, (_, level) in enumerate(levels)
@@ -1064,8 +1127,17 @@ def build_layout(
         for _, level in levels
         for link in level.get("section_links", [])
     ]
-    station_width = current_x + 2500.0
-    route_corridor_x = station_width
+    all_template_instances.sort(
+        key=lambda instance: (
+            level_order_index[instance[2]["id"]],
+            2
+            if instance[4] == "bay"
+            and instance[1]["type"] == "bus_coupler"
+            else 1
+            if instance[4] == "section_link"
+            else 0,
+        )
+    )
     for serial, (item_id, item, level, geometry, entity_kind) in enumerate(
         all_template_instances, start=1
     ):
@@ -1194,6 +1266,63 @@ def build_layout(
                 target_points[0][0] - _rotate(geometry.connection_ports[0], angle)[0],
                 target_points[0][1] - _rotate(geometry.connection_ports[0], angle)[1],
             )
+        if is_bay and item["type"] == "bus_coupler":
+            device_entities = list(geometry.document.modelspace().query("INSERT"))
+            text_entities = list(geometry.document.modelspace().query("TEXT"))
+            search_limit = math.ceil(
+                (sum(widths) + section_gap * len(widths) + 2.0 * _BAY_SLOT_MM)
+                / 100.0
+            )
+            selected_insert = None
+            for step in range(search_limit + 1):
+                offsets = (0.0,) if step == 0 else (-100.0 * step, 100.0 * step)
+                for offset in offsets:
+                    candidate_insert = (insert[0] + offset, insert[1])
+                    candidate_devices = [
+                        _world_bounds(
+                            _entity_bounds(entity), candidate_insert, angle
+                        )
+                        for entity in device_entities
+                    ]
+                    candidate_texts = [
+                        _world_bounds(
+                            _entity_bounds(entity), candidate_insert, angle
+                        )
+                        for entity in text_entities
+                    ]
+                    overlaps_existing = any(
+                        _boxes_overlap(candidate, existing["bounds"])
+                        for candidate in candidate_devices
+                        for existing in device_bounds + text_bounds
+                    ) or any(
+                        _boxes_overlap(candidate, existing["bounds"])
+                        for candidate in candidate_texts
+                        for existing in device_bounds + text_bounds
+                    ) or any(
+                        _boxes_overlap(candidate, existing)
+                        for candidate in candidate_devices
+                        for existing in candidate_texts
+                    )
+                    crosses_existing_wire = any(
+                        _line_crosses_box(
+                            tuple(wire["start"]),
+                            tuple(wire["end"]),
+                            candidate,
+                        )
+                        for wire in wires
+                        for candidate in candidate_devices
+                    )
+                    if not overlaps_existing and not crosses_existing_wire:
+                        selected_insert = candidate_insert
+                        break
+                if selected_insert is not None:
+                    break
+            if selected_insert is None:
+                raise LayoutError(
+                    f"$.voltage_levels[{level['id']}].{item_id}: "
+                    "could not place bus coupler clear of devices, labels, and wires"
+                )
+            insert = selected_insert
         if mode == "selector_bank":
             geometry, _, _ = bay_geometry[item_id]
 
@@ -1269,30 +1398,72 @@ def build_layout(
                 "expected_device_count": len(device_records),
             }
         )
-        labels.append(
-            {
-                "text": item.get("name") or item_id,
-                "position": [round(insert[0] + 30.0, 6), round(insert[1] - 25.0, 6)],
-                "layer": "SLD_TEXT",
-                "owner": item_id,
-            }
-        )
+        label_text = item.get("name") or item_id
         layout_label = space.add_text(
-            item.get("name") or item_id,
+            label_text,
             dxfattribs={
                 "layer": "SLD_TEXT",
                 "height": 6.0,
-                "insert": (insert[0] + 30.0, insert[1] - 25.0),
+                "insert": (0.0, 0.0),
             },
         )
+        raw_label_bounds = _entity_bounds(layout_label)
+        owner_devices = [
+            bound["bounds"]
+            for bound in device_bounds
+            if bound["owner"] == item_id
+        ]
+        owner_texts = [
+            bound["bounds"]
+            for bound in text_bounds
+            if bound["owner"] == item_id
+        ]
+        label_x = insert[0] + 30.0
+        label_y = insert[1] - 25.0
+        if entity_kind == "section_link":
+            owner_bounds = owner_devices + owner_texts
+            center_x = (
+                min(bound[0] for bound in owner_devices)
+                + max(bound[2] for bound in owner_devices)
+            ) / 2.0
+            label_x = center_x - (
+                raw_label_bounds[2] - raw_label_bounds[0]
+            ) / 2.0 - raw_label_bounds[0]
+            label_y = (
+                min(bound[1] for bound in owner_bounds)
+                - _SECTION_LABEL_CLEARANCE_MM
+                - raw_label_bounds[3]
+            )
+        elif is_bay and item["type"] == "bus_coupler":
+            owner_bounds = owner_devices + owner_texts
+            label_x = (
+                max(bound[2] for bound in owner_bounds)
+                + _COUPLER_LABEL_CLEARANCE_MM
+                - raw_label_bounds[0]
+            )
+            owner_center_y = (
+                min(bound[1] for bound in owner_bounds)
+                + max(bound[3] for bound in owner_bounds)
+            ) / 2.0
+            label_y = owner_center_y - (
+                raw_label_bounds[1] + raw_label_bounds[3]
+            ) / 2.0
+        layout_label.dxf.insert = (label_x, label_y)
+        label_record = {
+            "text": label_text,
+            "position": [round(label_x, 6), round(label_y, 6)],
+            "layer": "SLD_TEXT",
+            "owner": item_id,
+        }
+        labels.append(label_record)
         label_bounds = _entity_bounds(layout_label)
-        text_bounds.append(
-            {
-                "owner": item_id,
-                "text": item.get("name") or item_id,
-                "bounds": list(label_bounds),
-            }
-        )
+        text_record = {
+            "owner": item_id,
+            "text": label_text,
+            "bounds": list(label_bounds),
+        }
+        text_bounds.append(text_record)
+        layout_labels.append((layout_label, label_record, text_record))
         transformed_ports = [
             _world(port, insert, angle) for port in geometry.connection_ports
         ]
@@ -1364,6 +1535,26 @@ def build_layout(
                     ),
                     wires=wires,
                     owner=item_id,
+                )
+            elif is_bay and item["type"] == "bus_coupler":
+                pending_coupler_routes.append(
+                    {
+                        "owner": item_id,
+                        "level_id": level["id"],
+                        "connection_index": port_index,
+                        "start": port,
+                        "end": target,
+                        "net_id": (
+                            f"bus:{level['id']}:"
+                            f"{raw_connections[port_index]['busbar_id']}:"
+                            f"{raw_connections[port_index]['section_id']}"
+                        ),
+                        "linetype": (
+                            "SLD_DASHED"
+                            if status in {"spare", "future"}
+                            else "BYLAYER"
+                        ),
+                    }
                 )
             else:
                 _route_to_busbar(
@@ -1466,26 +1657,326 @@ def build_layout(
                 }
             )
 
+    for label, label_record, text_record in layout_labels:
+        x, y = label.dxf.insert.x, label.dxf.insert.y
+        for _ in range(len(device_bounds) + len(text_bounds) + 1):
+            label.dxf.insert = (x, y)
+            current_bounds = _entity_bounds(label)
+            collisions = [
+                bound["bounds"]
+                for bound in device_bounds
+                if _boxes_overlap(current_bounds, bound["bounds"])
+            ] + [
+                bound["bounds"]
+                for bound in text_bounds
+                if bound is not text_record
+                and _boxes_overlap(current_bounds, bound["bounds"])
+            ]
+            if not collisions:
+                text_record["bounds"] = list(current_bounds)
+                label_record["position"] = [round(x, 6), round(y, 6)]
+                break
+            x += max(
+                bounds[2] - current_bounds[0] + _COUPLER_LABEL_CLEARANCE_MM
+                for bounds in collisions
+            )
+        else:
+            raise LayoutError(
+                f"$.labels[{label_record['owner']}]: could not place the label "
+                "without overlapping a device or another label"
+            )
+
+    owner_level = {
+        entity["id"]: level["id"]
+        for _, level in levels
+        for entity in (*level["bays"], *level.get("section_links", []))
+    }
+    bounds_by_level = {
+        level["id"]: [
+            bound["bounds"]
+            for bound in (*device_bounds, *text_bounds)
+            if owner_level.get(bound["owner"]) == level["id"]
+        ]
+        for _, level in levels
+    }
+    coupler_track_counts: dict[tuple[str, str], int] = defaultdict(int)
+    for route in pending_coupler_routes:
+        start, end = route["start"], route["end"]
+        level_id = route["level_id"]
+        bounds = bounds_by_level[level_id]
+        top = max(
+            [start[1], end[1], *(bound[3] for bound in bounds)]
+        )
+        bottom = min(
+            [start[1], end[1], *(bound[1] for bound in bounds)]
+        )
+        direction = "top" if start[1] == end[1] else "bottom"
+        track_key = (level_id, direction)
+        track_index = coupler_track_counts[track_key]
+        coupler_track_counts[track_key] += 1
+        lane_y = (
+            top + _COUPLER_ROUTE_CLEARANCE_MM
+            + track_index * _COUPLER_ROUTE_TRACK_SPACING_MM
+            if direction == "top"
+            else bottom - _COUPLER_ROUTE_CLEARANCE_MM
+            - track_index * _COUPLER_ROUTE_TRACK_SPACING_MM
+        )
+        route_points = [
+            start,
+            (start[0], lane_y),
+            (end[0], lane_y),
+            end,
+        ]
+        candidate_wires: list[dict[str, Any]] = []
+        for segment_start, segment_end in zip(route_points, route_points[1:]):
+            _add_line(
+                doc,
+                segment_start,
+                segment_end,
+                layer="SLD_WIRES",
+                net_id=route["net_id"],
+                wires=candidate_wires,
+                linetype=route["linetype"],
+                owner=route["owner"],
+            )
+        device_collisions = [
+            f"{bound['owner']}:{bound['symbol']}"
+            for bound in device_bounds
+            if owner_level.get(bound["owner"]) == level_id
+            and any(
+                _line_crosses_box(
+                    tuple(wire["start"]),
+                    tuple(wire["end"]),
+                    bound["bounds"],
+                )
+                for wire in candidate_wires
+            )
+        ]
+        text_collisions = [
+            bound["text"]
+            for bound in text_bounds
+            if owner_level.get(bound["owner"]) == level_id
+            and any(
+                _line_crosses_box(
+                    tuple(wire["start"]),
+                    tuple(wire["end"]),
+                    bound["bounds"],
+                )
+                for wire in candidate_wires
+            )
+        ]
+        if device_collisions or text_collisions:
+            raise LayoutError(
+                f"$.voltage_levels[{level_id}].{route['owner']}.bus_connections"
+                f"[{route['connection_index']}]: could not route coupler outside "
+                f"device/text bounds (devices={device_collisions}, "
+                f"labels={text_collisions})"
+            )
+        if _check_collinear_overlaps(wires + candidate_wires):
+            raise LayoutError(
+                f"$.voltage_levels[{level_id}].{route['owner']}.bus_connections"
+                f"[{route['connection_index']}]: coupler route overlaps another wire"
+            )
+        wires.extend(candidate_wires)
+
     # Transformer symbols are single shared devices; bay templates only provide ends.
     bay_items = {
         bay["id"]: (bay, level)
         for _, level in levels
         for bay in level["bays"]
     }
-    transformer_records: list[dict[str, Any]] = []
-    for transformer_index, transformer in enumerate(model.get("transformers", []), start=1):
-        hv_bay, hv_level = bay_items[transformer["hv"]["bay_id"]]
-        lv_bay, lv_level = bay_items[transformer["lv"]["bay_id"]]
+    transformer_plans: list[dict[str, Any]] = []
+    for transformer_index, transformer in enumerate(model.get("transformers", [])):
+        hv_bay, _ = bay_items[transformer["hv"]["bay_id"]]
+        lv_bay, _ = bay_items[transformer["lv"]["bay_id"]]
         hv_placement = next(item for item in placements if item["id"] == hv_bay["id"])
         lv_placement = next(item for item in placements if item["id"] == lv_bay["id"])
-        hv_end = bay_geometry[hv_bay["id"]][0].remote_port
-        lv_end = bay_geometry[lv_bay["id"]][0].remote_port
-        hv_angle = hv_placement["rotation"]
-        lv_angle = lv_placement["rotation"]
-        hv_remote = _world(hv_end, tuple(hv_placement["position"]), hv_angle)
-        lv_remote = _world(lv_end, tuple(lv_placement["position"]), lv_angle)
-        x = route_corridor_x + 1200.0 + transformer_index * 800.0
-        y = (hv_remote[1] + lv_remote[1]) / 2.0
+        hv_remote = _world(
+            bay_geometry[hv_bay["id"]][0].remote_port,
+            tuple(hv_placement["position"]),
+            hv_placement["rotation"],
+        )
+        lv_remote = _world(
+            bay_geometry[lv_bay["id"]][0].remote_port,
+            tuple(lv_placement["position"]),
+            lv_placement["rotation"],
+        )
+        transformer_plans.append(
+            {
+                "index": transformer_index,
+                "transformer": transformer,
+                "hv_remote": hv_remote,
+                "lv_remote": lv_remote,
+                "desired_x": (hv_remote[0] + lv_remote[0]) / 2.0,
+                "x": (hv_remote[0] + lv_remote[0]) / 2.0,
+                "y": (hv_remote[1] + lv_remote[1]) / 2.0,
+                "hv_bay_id": hv_bay["id"],
+                "lv_bay_id": lv_bay["id"],
+            }
+        )
+    sorted_plans = sorted(
+        transformer_plans,
+        key=lambda plan: (plan["desired_x"], plan["index"]),
+    )
+    transformer_source_x = [
+        remote[0]
+        for plan in transformer_plans
+        for remote in (plan["hv_remote"], plan["lv_remote"])
+    ]
+    placed_columns: list[float] = []
+    for plan in sorted_plans:
+        column = None
+        for radius in range(200, 5001, 100):
+            candidates = (
+                plan["desired_x"] + radius,
+                plan["desired_x"] - radius,
+            )
+            for candidate in candidates:
+                if any(
+                    abs(candidate - source_x)
+                    < _TRANSFORMER_COLUMN_SOURCE_CLEARANCE_MM
+                    for source_x in transformer_source_x
+                ):
+                    continue
+                if any(
+                    abs(candidate - other_x) < _TRANSFORMER_COLUMN_CLEARANCE_MM
+                    for other_x in placed_columns
+                ):
+                    continue
+                column = candidate
+                break
+            if column is not None:
+                break
+        if column is None:
+            raise LayoutError(
+                f"$.transformers[{plan['index']}]: could not allocate a "
+                "transformer column with the required clearance"
+            )
+        plan["x"] = column
+        placed_columns.append(column)
+
+    route_channels: dict[tuple[str, str], float] = {}
+    used_channels: list[float] = []
+    route_departures_by_y: dict[float, list[tuple[float, float]]] = defaultdict(list)
+    reserved_transformer_columns = [plan["x"] for plan in transformer_plans]
+    for plan in transformer_plans:
+        track_offset = (
+            _TRANSFORMER_TRACK_MARGIN_MM
+            + plan["index"] * _TRANSFORMER_TRACK_SPACING_MM
+        )
+        plan["hv_track_y"] = plan["y"] + track_offset
+        plan["lv_track_y"] = plan["y"] - track_offset
+
+    occupied_x = [
+        coordinate
+        for bound in (*device_bounds, *text_bounds)
+        for coordinate in (bound["bounds"][0], bound["bounds"][2])
+    ]
+    for plan in transformer_plans:
+        transformer = plan["transformer"]
+        for side in ("hv", "lv"):
+            remote = plan[f"{side}_remote"]
+            track_y = plan[f"{side}_track_y"]
+            owner = plan[f"{side}_bay_id"]
+            selected_channel = None
+            search_distance = max(
+                (abs(remote[0] - value) for value in occupied_x),
+                default=_BAY_SLOT_MM,
+            ) + _BAY_SLOT_MM
+            max_steps = math.ceil(search_distance / _TRANSFORMER_SOURCE_ESCAPE_MM)
+            for step in range(1, max_steps + 1):
+                for sign in (-1.0, 1.0):
+                    candidate = remote[0] + sign * _TRANSFORMER_SOURCE_ESCAPE_MM * step
+                    if any(
+                        abs(candidate - value) < _TRANSFORMER_SOURCE_ESCAPE_MM / 2.0
+                        for value in used_channels + reserved_transformer_columns
+                    ):
+                        continue
+                    interval = sorted((remote[0], candidate))
+                    if any(
+                        min(interval[1], other[1])
+                        - max(interval[0], other[0])
+                        > _EPSILON
+                        for other in route_departures_by_y[remote[1]]
+                    ):
+                        continue
+                    if any(
+                        _line_crosses_box(
+                            remote,
+                            (candidate, remote[1]),
+                            bound["bounds"],
+                        )
+                        for bound in device_bounds
+                    ):
+                        continue
+                    if any(
+                        _line_crosses_box(
+                            remote,
+                            (candidate, remote[1]),
+                            bound["bounds"],
+                        )
+                        for bound in text_bounds
+                    ):
+                        continue
+                    if any(
+                        _line_crosses_box(
+                            (candidate, remote[1]),
+                            (candidate, track_y),
+                            bound["bounds"],
+                        )
+                        for bound in device_bounds
+                    ):
+                        continue
+                    if any(
+                        _line_crosses_box(
+                            (candidate, remote[1]),
+                            (candidate, track_y),
+                            bound["bounds"],
+                        )
+                        for bound in text_bounds
+                    ):
+                        continue
+                    if any(
+                        _line_crosses_box(
+                            (candidate, track_y),
+                            (plan["x"], track_y),
+                            bound["bounds"],
+                        )
+                        for bound in device_bounds
+                    ):
+                        continue
+                    if any(
+                        _line_crosses_box(
+                            (candidate, track_y),
+                            (plan["x"], track_y),
+                            bound["bounds"],
+                        )
+                        for bound in text_bounds
+                    ):
+                        continue
+                    selected_channel = candidate
+                    break
+                if selected_channel is not None:
+                    break
+            if selected_channel is None:
+                raise LayoutError(
+                    f"$.transformers[{plan['index']}].{side}: "
+                    "could not allocate a clear orthogonal routing channel"
+                )
+            route_channels[(transformer["id"], side)] = selected_channel
+            used_channels.append(selected_channel)
+            route_departures_by_y[remote[1]].append(
+                tuple(sorted((remote[0], selected_channel)))
+            )
+
+    transformer_records: list[dict[str, Any]] = []
+    for transformer_index, transformer in enumerate(model.get("transformers", []), start=1):
+        plan = transformer_plans[transformer_index - 1]
+        hv_bay, hv_level = bay_items[transformer["hv"]["bay_id"]]
+        hv_remote = plan["hv_remote"]
+        lv_remote = plan["lv_remote"]
+        x = plan["x"]
+        y = plan["y"]
         template_set_name = (
             hv_level.get("template_set") or model.get("template_set")
         )
@@ -1557,30 +2048,28 @@ def build_layout(
                 [round(point[0], 6), round(point[1], 6)]
             )
             external_endpoints.append([round(point[0], 6), round(point[1], 6)])
-        hv_corridor_x = route_corridor_x + transformer_index * 500.0
-        hv_escape_y = min(hv_remote[1], world_terminals["hv"][1]) - 1400.0
+        hv_track_y = plan["hv_track_y"]
+        lv_track_y = plan["lv_track_y"]
         _route_waypoints(
             doc,
             [
                 hv_remote,
-                (hv_remote[0], hv_escape_y),
-                (hv_corridor_x, hv_escape_y),
-                (hv_corridor_x, world_terminals["hv"][1]),
+                (route_channels[(transformer["id"], "hv")], hv_remote[1]),
+                (route_channels[(transformer["id"], "hv")], hv_track_y),
+                (x, hv_track_y),
                 world_terminals["hv"],
             ],
             net_id=f"transformer:{transformer['id']}:hv",
             wires=wires,
             owner=transformer["id"],
         )
-        lv_corridor_x = route_corridor_x + transformer_index * 500.0 + 200.0
-        lv_escape_y = max(lv_remote[1], world_terminals["lv"][1]) + 1400.0
         _route_waypoints(
             doc,
             [
                 lv_remote,
-                (lv_remote[0], lv_escape_y),
-                (lv_corridor_x, lv_escape_y),
-                (lv_corridor_x, world_terminals["lv"][1]),
+                (route_channels[(transformer["id"], "lv")], lv_remote[1]),
+                (route_channels[(transformer["id"], "lv")], lv_track_y),
+                (x, lv_track_y),
                 world_terminals["lv"],
             ],
             net_id=f"transformer:{transformer['id']}:lv",

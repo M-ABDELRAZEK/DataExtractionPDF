@@ -1,5 +1,6 @@
 import copy
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ MULTILEVEL_MODEL = ROOT / "examples" / "station-multilevel.json"
 
 
 def _write_station(tmp_path: Path, model: dict) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     model["project_profile"] = "profile.json"
     model_path = tmp_path / "station.json"
     model_path.write_text(json.dumps(model, indent=2), encoding="utf-8")
@@ -59,6 +61,148 @@ def _single_outgoing_model(bay_count: int = 1) -> dict:
             }
         ],
         "transformers": [],
+    }
+
+
+def _transformer_station(
+    *,
+    transformer_count: int = 2,
+    reversed_lv_order: bool = False,
+    same_section: bool = False,
+    section_count: int = 2,
+    rng: random.Random | None = None,
+) -> dict:
+    sections = [
+        {"id": f"S{index + 1}", "name": f"S{index + 1}"}
+        for index in range(section_count)
+    ]
+
+    def endpoint(busbar_id: str, section_index: int) -> dict:
+        return {
+            "busbar_id": busbar_id,
+            "section_id": sections[section_index]["id"],
+        }
+
+    def transformer_section(index: int, *, outgoing: bool) -> int:
+        if same_section:
+            return 0
+        if rng is not None:
+            return rng.randrange(section_count)
+        section_index = index % section_count
+        if outgoing and reversed_lv_order:
+            return section_count - section_index - 1
+        return section_index
+
+    hv_bays = []
+    lv_bays = []
+    transformers = []
+    for index in range(transformer_count):
+        hv_id = f"synthetic-hv-bay-{index + 1}"
+        lv_id = f"synthetic-lv-bay-{index + 1}"
+        hv_bays.append(
+            {
+                "id": hv_id,
+                "type": "transformer_hv",
+                "template_id": "transformer_hv",
+                "bus_connections": [
+                    endpoint("hv-bus-a", transformer_section(index, outgoing=False))
+                ],
+            }
+        )
+        lv_bays.append(
+            {
+                "id": lv_id,
+                "type": "transformer_lv",
+                "template_id": "transformer_lv",
+                "bus_connections": [
+                    endpoint("lv-bus", transformer_section(index, outgoing=True))
+                ],
+            }
+        )
+        transformers.append(
+            {
+                "id": f"synthetic-transformer-{index + 1}",
+                "hv": {"voltage_level_id": "vl-hv", "bay_id": hv_id},
+                "lv": {"voltage_level_id": "vl-lv", "bay_id": lv_id},
+            }
+        )
+
+    hv_bars = [
+        {
+            "id": "hv-bus-a",
+            "name": "HV Bus A",
+            "sections": copy.deepcopy(sections),
+        },
+        {
+            "id": "hv-bus-b",
+            "name": "HV Bus B",
+            "sections": copy.deepcopy(sections),
+        },
+    ]
+    lv_bars = [
+        {"id": "lv-bus", "name": "LV Bus", "sections": copy.deepcopy(sections)}
+    ]
+    hv_links = []
+    lv_links = []
+    for section_index in range(section_count - 1):
+        for busbar_id, links in (
+            ("hv-bus-a", hv_links),
+            ("hv-bus-b", hv_links),
+            ("lv-bus", lv_links),
+        ):
+            link_id = f"synthetic-link-{busbar_id}-{section_index + 1}"
+            links.append(
+                {
+                    "id": link_id,
+                    "type": "breaker",
+                    "template_id": "section_link.breaker",
+                    "from": endpoint(busbar_id, section_index),
+                    "to": endpoint(busbar_id, section_index + 1),
+                }
+            )
+
+    if rng is not None:
+        for index in range(rng.randrange(3)):
+            section_index = rng.randrange(section_count)
+            hv_bays.append(
+                {
+                    "id": f"synthetic-coupler-{index + 1}",
+                    "type": "bus_coupler",
+                    "template_id": "bus_coupler",
+                    "bus_connections": [
+                        endpoint("hv-bus-a", section_index),
+                        endpoint("hv-bus-b", section_index),
+                    ],
+                }
+            )
+
+    return {
+        "schema_version": 2,
+        "name": "Synthetic transformer routing station",
+        "template_set": "gis-double-bus-draft",
+        "project_profile": "profile.json",
+        "voltage_levels": [
+            {
+                "id": "vl-hv",
+                "name": "Synthetic high voltage",
+                "kv": 110,
+                "arrangement": "double_busbar",
+                "busbars": hv_bars,
+                "section_links": hv_links,
+                "bays": hv_bays,
+            },
+            {
+                "id": "vl-lv",
+                "name": "Synthetic outgoing side",
+                "kv": 13.8,
+                "arrangement": "single_busbar",
+                "template_set": "outgoing-switchgear-draft",
+                "busbars": lv_bars,
+                "section_links": lv_links,
+                "bays": lv_bays,
+            },
+        ],
+        "transformers": transformers,
     }
 
 
@@ -141,6 +285,55 @@ def test_double_busbar_multisection_multiple_couplers_and_two_transformers():
         len(item["devices"]) for item in layout["device_placements"]
     ) + 2
     _assert_devices_exist(layout, doc, expected_bays=9)
+
+
+def test_reported_two_level_two_transformer_topology_is_clear(tmp_path):
+    model = _transformer_station()
+    model_path = _write_station(tmp_path, model)
+    layout, doc, report = _build(model, model_path)
+
+    assert layout["model_counts"]["section_links"] == 3
+    assert layout["model_counts"]["transformers"] == 2
+    assert report["status"] == "passed"
+    _assert_devices_exist(layout, doc, expected_bays=4)
+
+
+@pytest.mark.parametrize(
+    ("name", "options", "expected_transformers"),
+    [
+        ("three-transformers", {"transformer_count": 3}, 3),
+        ("four-transformers", {"transformer_count": 4}, 4),
+        ("reversed-level-order", {"reversed_lv_order": True}, 2),
+        ("shared-section", {"same_section": True}, 2),
+    ],
+)
+def test_transformer_routing_variants(
+    tmp_path, name, options, expected_transformers
+):
+    model = _transformer_station(**options)
+    model_path = _write_station(tmp_path / name, model)
+    layout, doc, report = _build(model, model_path)
+
+    assert report["summary"]["transformers"] == expected_transformers
+    _assert_devices_exist(layout, doc, expected_bays=expected_transformers * 2)
+
+
+def test_fixed_seed_random_transformer_stations_all_pass(tmp_path):
+    for seed in range(200):
+        rng = random.Random(seed)
+        model = _transformer_station(
+            transformer_count=rng.randint(1, 4),
+            section_count=rng.randint(2, 4),
+            same_section=rng.random() < 0.2,
+            rng=rng,
+        )
+        model_path = _write_station(tmp_path / f"seed-{seed}", model)
+        validate_station_model(model)
+        layout, _, report = build_layout(model, model_path)
+        assert report["status"] == "passed", (
+            f"seed {seed}: {report['errors']}"
+        )
+        assert all(layout["checks"].values()), f"seed {seed}: {layout['checks']}"
 
 
 def test_misaligned_busbar_sections_keep_declared_connections(tmp_path):

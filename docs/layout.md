@@ -41,9 +41,16 @@ the command exits nonzero and includes the report path and failed checks.
 - Transformer bays face toward their paired voltage level. Other feeder bays
   face away from the adjacent level. Each transformer is inserted once, using
   the separate transformer template and explicit HV/LV terminal mapping. Its
-  two sides are connected to the remote ends of the corresponding bays.
+  two sides are connected to the remote ends of the corresponding bays. Each
+  transformer uses a separate column offset from its bay conductors; its HV
+  and LV routes use distinct tracks in the inter-level gap. The gap grows with
+  the number of transformers, and route channels leave the bay zone only where
+  both the channel and its departure are clear of devices and labels.
 - Bus couplers and section links occupy the busbar zone. A second section link
-  assigned to the same adjacent-section gap is rejected.
+  assigned to the same adjacent-section gap is rejected. Their labels reserve
+  space outside the link geometry. Couplers are placed clear of existing
+  symbols, labels, and conductors; each bus connection gets its own clear
+  orthogonal route track.
 - Wires are orthogonal. Crossings without a junction remain separate;
   connection dots are emitted only for declared bus connections and template
   tap points. Collinear overlapping wires are rejected.
@@ -91,6 +98,10 @@ busbar arrangements are supported when their topology is explicitly represented
 in the station model. Unsupported arrangements such as 1.5-breaker, ring,
 mesh, and transfer-bus must not be approximated; model validation or template
 resolution will fail rather than inventing connections.
+
+Transformer routing also covers two, three, and four transformers, reversed
+bay order, shared sections, and 200 fixed-seed synthetic stations in
+`tests/test_layout.py`.
 
 Template sets are DRAFT engineering data, not approved defaults. The drawing
 stage does not determine bay-to-section assignments, section-link types,
