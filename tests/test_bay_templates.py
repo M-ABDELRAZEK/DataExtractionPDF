@@ -21,6 +21,7 @@ from cad.bay_templates import (
 )
 from cad.station_model import load_station_model, validate_station_model, StationModelError
 from cad.symbol_library import connection_points_from_block, load_symbol_library
+from cad.template_geometry import build_template_geometry
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -221,6 +222,44 @@ def test_selector_bank_uses_only_all_explicit_connections():
     resolved = resolve_station_templates(model, EXAMPLES / "station-multilevel.json")
     assert len(resolved) == 14
     assert len(line["bus_connections"]) == 3
+
+
+def test_shared_geometry_expands_selector_bank_to_each_explicit_bus_connection():
+    template = _template("gis-double-bus-draft", "line.overhead")
+    libraries = {
+        "legend": load_symbol_library("legend"),
+        "draft-switchgear": load_symbol_library("draft-switchgear"),
+    }
+
+    geometry = build_template_geometry(
+        "gis-double-bus-draft",
+        template,
+        libraries,
+        connection_count=2,
+        preview_annotations=False,
+    )
+    space = geometry.document.modelspace()
+    bus_points = {
+        (round(point.dxf.location.x, 6), round(point.dxf.location.y, 6))
+        for point in space.query("POINT[layer=='SLD_BUS']")
+    }
+    selector_refs = [
+        insert
+        for insert in space.query("INSERT")
+        if insert.dxf.name == "legend-disconnector"
+    ]
+
+    assert len(geometry.connection_ports) == 2
+    assert set(geometry.connection_ports) == bus_points
+    assert len(selector_refs) == 3
+    assert any(
+        math.isclose(line.dxf.start.y, 90.0, abs_tol=1e-8)
+        and math.isclose(line.dxf.end.y, 90.0, abs_tol=1e-8)
+        and math.isclose(
+            abs(line.dxf.end.x - line.dxf.start.x), 250.0, abs_tol=1e-8
+        )
+        for line in space.query("LINE[layer=='SLD_WIRES']")
+    )
 
 
 def test_transformer_is_separate_and_has_explicit_winding_terminal_mapping():

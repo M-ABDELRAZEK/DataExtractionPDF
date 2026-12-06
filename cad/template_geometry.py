@@ -1,6 +1,7 @@
 """Build reusable local geometry for resolved bay and transformer templates."""
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,6 +44,7 @@ def build_template_geometry(
     *,
     profile: dict[str, Any] | None = None,
     preview_annotations: bool = True,
+    connection_count: int = 1,
 ) -> TemplateGeometry:
     """Build local DXF-backed geometry and its exact model-connection ports."""
     resolved = resolve_template(
@@ -58,29 +60,70 @@ def build_template_geometry(
     current = (0.0, 130.0)
     connection_mode = template.get("connection_mode")
     selector = template.get("selector")
+    if (
+        isinstance(connection_count, bool)
+        or not isinstance(connection_count, int)
+        or connection_count < 1
+    ):
+        raise BayTemplateError(
+            f"{template_set_name}.{template['id']}.connection_count: "
+            "expected a positive integer"
+        )
+    if connection_mode == "selector_bank" and selector is None:
+        raise BayTemplateError(
+            f"{template_set_name}.{template['id']}.selector: required for selector_bank"
+        )
+    selector_inputs: list[Point] = []
     if selector:
-        selector_current = _place_series_block(
-            space,
-            libraries,
-            selector["symbol"],
-            selector["inner_terminal"],
-            selector["outer_terminal"],
-            current,
-            role="selector DS",
-        )
-        _add_tap_marker(space, selector_current)
-        _draw_branch(
-            space,
-            libraries,
-            selector["earthing_branch"],
-            selector_current,
-            resolved,
-            tbd_markers,
-        )
-        current = selector_current
+        selector_count = connection_count if connection_mode == "selector_bank" else 1
+        spacing = 250.0
+        offsets = [
+            (index - (selector_count - 1) / 2.0) * spacing
+            for index in range(selector_count)
+        ]
+        selector_outputs: list[Point] = []
+        for index, offset in enumerate(offsets, start=1):
+            inner = (offset, current[1])
+            selector_inputs.append((offset, 155.0))
+            selector_current = _place_series_block(
+                space,
+                libraries,
+                selector["symbol"],
+                selector["inner_terminal"],
+                selector["outer_terminal"],
+                inner,
+                role="selector DS" if selector_count == 1 else f"selector DS {index}",
+            )
+            selector_outputs.append(selector_current)
+            _add_tap_marker(space, selector_current)
+            branch = selector["earthing_branch"]
+            if selector_count > 1:
+                branch = copy.deepcopy(branch)
+                branch["id"] = f"{branch['id']}_{index}"
+            _draw_branch(
+                space,
+                libraries,
+                branch,
+                selector_current,
+                resolved,
+                tbd_markers,
+            )
+        current = (0.0, selector_outputs[0][1])
+        if selector_count > 1:
+            left = min(point[0] for point in selector_outputs)
+            right = max(point[0] for point in selector_outputs)
+            _add_wire(space, (left, current[1]), (right, current[1]), "SLD_WIRES")
+            if not any(
+                abs(point[0] - current[0]) < 1e-8 for point in selector_outputs
+            ):
+                _add_tap_marker(space, current)
         if preview_annotations:
             space.add_text(
-                "ONE SELECTOR SHOWN; REPEAT PER DECLARED BUS CONNECTION",
+                (
+                    "ONE SELECTOR SHOWN; REPEAT PER DECLARED BUS CONNECTION"
+                    if selector_count == 1
+                    else f"{selector_count} SELECTORS SHOWN"
+                ),
                 dxfattribs={
                     "layer": "SLD_TEXT",
                     "height": 4.0,
@@ -96,9 +139,15 @@ def build_template_geometry(
     }
     bus_port: Point | None = None
     if connection_mode in connection_modes:
-        bus_port = (0.0, 155.0)
-        _add_wire(space, bus_port, (0.0, 130.0), "SLD_WIRES")
-        _add_bus_marker(space, bus_port)
+        if selector_inputs:
+            for port in selector_inputs:
+                _add_wire(space, port, (port[0], 130.0), "SLD_WIRES")
+                _add_bus_marker(space, port)
+            bus_port = selector_inputs[0]
+        else:
+            bus_port = (0.0, 155.0)
+            _add_wire(space, bus_port, (0.0, 130.0), "SLD_WIRES")
+            _add_bus_marker(space, bus_port)
         start_label = (
             "SECTION FROM"
             if connection_mode == "section_endpoints"
@@ -237,7 +286,9 @@ def build_template_geometry(
             )
     _position_device_labels(space)
     doc.audit()
-    if bus_port is None:
+    if selector_inputs:
+        connection_ports = tuple(selector_inputs)
+    elif bus_port is None:
         connection_ports: tuple[Point, ...] = ()
     elif connection_mode in {"two_bus_connections", "section_endpoints"}:
         connection_ports = (bus_port, remote_port)
