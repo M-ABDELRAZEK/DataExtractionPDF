@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import math
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from cad.bay_templates import (
     load_template_set,
     load_transformer_template,
     render_template_preview,
+    render_transformer_preview,
     resolve_station_templates,
     resolve_template,
 )
@@ -23,6 +26,23 @@ from cad.symbol_library import connection_points_from_block, load_symbol_library
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 PROFILE_PATH = EXAMPLES / "project-profile-empty.json"
+
+PREVIEW_GEOMETRY_SHA256 = {
+    "gis-double-bus-draft--bus_coupler": "f0dc4f2c31fc5992cd40cd12dae70ccbcf7ef065d2404f550c6eb2381644b28b",
+    "gis-double-bus-draft--bus_vt": "922f25e879ce82a0d8c1ee632d960ad588a7104b01095027f0a7d0be1aab9047",
+    "gis-double-bus-draft--line.cable": "75b3301525621409cf6c25f827e842cf0c2a5e5e4a6530303b5b7e32aa953055",
+    "gis-double-bus-draft--line.overhead": "50efc0ce50cf71da62c4cfdd61ce8f9b2029902b0850b2eebc052f2ed5a820e4",
+    "gis-double-bus-draft--section_link.breaker": "e93f310fb67bcbab6966f89151de2e8325b2e702e443e70532d73f8fca70b3f0",
+    "gis-double-bus-draft--section_link.disconnector": "3cacd0b54152bd1867bd10a06b64c988c80dbc3afb94d1b95ffd4e23caa222cb",
+    "gis-double-bus-draft--transformer_hv": "821e98b9fb55043fb5797afe18610502f826f498d45f755aca0714b912d3eea2",
+    "outgoing-switchgear-draft--bus_vt": "00af08698aced63bc1b558564fd4a07b63c4bb3f655fa5ff966169a2f490c031",
+    "outgoing-switchgear-draft--outgoing": "0ebbc6093766fc39b4e120d712fae8c6e849ae7e3d82f721989162603255cfe6",
+    "outgoing-switchgear-draft--section_link.breaker": "173e98b5d26a15253324930c536f88d503fd787d350ad242812555c8dedde118",
+    "outgoing-switchgear-draft--statcom": "1dd119c6894b90951dec42408223efc048bff404e7b81da43adbda73e25720d8",
+    "outgoing-switchgear-draft--station_service": "01caa9d4084c86ee9d7f92eec078d9e5f3f98f99362bd706654b005496136ced",
+    "outgoing-switchgear-draft--transformer_lv": "49467df714aa39522cf392fd5fe9d910f51f825b9342a482836b270492c6a588",
+    "transformer.two_winding": "a7e4badc39a43036c5fe0002a961048d5e89b4abb0eb35c2fa83f665828134c8",
+}
 
 
 def _template(template_set: str, template_id: str) -> dict:
@@ -35,6 +55,63 @@ def _record(value, *, kind="manual", status="confirmed"):
     if kind == "pts":
         source.update({"page": 7, "quoted_text": "Synthetic quoted evidence"})
     return {"value": value, "source": source, "status": status}
+
+
+def _preview_entity_signature(doc) -> str:
+    def normalize(value):
+        if hasattr(value, "x") and hasattr(value, "y"):
+            return [
+                round(float(value.x), 6),
+                round(float(value.y), 6),
+                round(float(getattr(value, "z", 0.0)), 6),
+            ]
+        if isinstance(value, dict):
+            return {key: normalize(item) for key, item in sorted(value.items())}
+        if isinstance(value, (tuple, list)):
+            return [normalize(item) for item in value]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return round(float(value), 6)
+        if isinstance(value, (str, bool)) or value is None:
+            return value
+        return repr(value)
+
+    entities = []
+    for entity in doc.modelspace():
+        attributes = {
+            key: normalize(value)
+            for key, value in sorted(entity.dxfattribs().items())
+            if key not in {"handle", "owner"}
+        }
+        if entity.dxftype() == "TEXT" and attributes.get("text") in {
+            "NO TBD ITEMS",
+            "TBD ITEMS",
+        }:
+            attributes["text"] = "<TBD SUMMARY>"
+        signature = {"type": entity.dxftype(), "attrs": attributes}
+        if entity.dxftype() == "LWPOLYLINE":
+            signature["vertices"] = normalize(entity.get_points("xyb"))
+        elif entity.dxftype() == "HATCH":
+            signature["paths"] = [
+                {
+                    "flags": path.path_type_flags,
+                    "edges": [
+                        {
+                            key: normalize(value)
+                            for key, value in sorted(vars(edge).items())
+                        }
+                        for edge in path.edges
+                    ],
+                }
+                for path in entity.paths
+            ]
+        entities.append(signature)
+    encoded = json.dumps(
+        entities,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def test_examples_declare_bus_arrangements_and_multilevel_template_selection():
@@ -319,6 +396,40 @@ def test_outgoing_placeholder_is_draft_box_without_device_blocks(bay_type):
         bay_type.replace("_", " ").upper() in text.dxf.text
         for text in space.query("TEXT[layer=='SLD_TBD']")
     )
+
+
+def test_preview_entities_match_the_pre_refactor_geometry_signature():
+    libraries = {
+        "legend": load_symbol_library("legend"),
+        "draft-switchgear": load_symbol_library("draft-switchgear"),
+    }
+    signatures = {}
+    for template_set_name in (
+        "gis-double-bus-draft",
+        "outgoing-switchgear-draft",
+    ):
+        for template in load_template_set(template_set_name)["templates"]:
+            key = f"{template_set_name}--{template['id']}"
+            doc = render_template_preview(
+                template_set_name,
+                template,
+                libraries,
+            )
+            signatures[key] = _preview_entity_signature(doc)
+            if template["id"] in {"statcom", "station_service"}:
+                texts = {
+                    item.dxf.text
+                    for item in doc.modelspace().query("TEXT[layer=='SLD_TBD']")
+                }
+                assert "DETAILS TBD" in " ".join(texts)
+                assert "TBD ITEMS" in texts
+                assert "NO TBD ITEMS" not in texts
+
+    transformer = load_transformer_template("transformer.two_winding")
+    signatures["transformer.two_winding"] = _preview_entity_signature(
+        render_transformer_preview(transformer, libraries)
+    )
+    assert signatures == PREVIEW_GEOMETRY_SHA256
 
 
 def test_preview_generation_writes_reopenable_draft_dxfs(tmp_path):

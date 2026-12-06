@@ -1342,8 +1342,11 @@ def render_template_preview(
     )
     tbd_x = 145.0
     tbd_y = 150.0
+    has_tbd_placeholder = any(
+        item.get("kind") == "placeholder" for item in template.get("path", [])
+    )
     space.add_text(
-        "TBD ITEMS" if resolved.tbd_items else "NO TBD ITEMS",
+        "TBD ITEMS" if resolved.tbd_items or has_tbd_placeholder else "NO TBD ITEMS",
         dxfattribs={"layer": "SLD_TBD", "height": 5.0, "insert": (tbd_x, tbd_y)},
     )
     for slot_id in resolved.tbd_items:
