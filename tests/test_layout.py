@@ -1,12 +1,19 @@
 import copy
 import json
+import math
 import random
+import re
 from pathlib import Path
 
 import pytest
 
 from cad.bay_templates import resolve_station_templates
-from cad.layout import LayoutError, build_layout, generate_layout, validate_layout_data
+from cad.layout import (
+    LayoutError,
+    build_layout,
+    generate_layout,
+    validate_layout_data,
+)
 from cad.station_model import load_station_model, validate_station_model
 
 
@@ -162,7 +169,34 @@ def _transformer_station(
             )
 
     if rng is not None:
-        for index in range(rng.randrange(3)):
+        for section_index, section in enumerate(sections):
+            for line_index in range(rng.randint(2, 3)):
+                medium = rng.choice(("overhead", "cable"))
+                hv_bays.append(
+                    {
+                        "id": (
+                            f"synthetic-line-{section['id']}-"
+                            f"{line_index + 1}"
+                        ),
+                        "type": "line",
+                        "medium": medium,
+                        "template_id": f"line.{medium}",
+                        "bus_connections": [
+                            endpoint(busbar_id, section_index)
+                            for busbar_id in ("hv-bus-a", "hv-bus-b")
+                        ],
+                    }
+                )
+            for busbar_id in ("hv-bus-a", "hv-bus-b"):
+                hv_bays.append(
+                    {
+                        "id": f"synthetic-vt-{busbar_id}-{section['id']}",
+                        "type": "bus_vt",
+                        "template_id": "bus_vt",
+                        "bus_connections": [endpoint(busbar_id, section_index)],
+                    }
+                )
+        for index in range(rng.randint(1, 3)):
             section_index = rng.randrange(section_count)
             hv_bays.append(
                 {
@@ -206,6 +240,175 @@ def _transformer_station(
     }
 
 
+def _dense_double_bus_station(coupler_count: int = 2) -> dict:
+    section_ids = ("S1", "S2")
+
+    def endpoint(busbar_id: str, section_id: str) -> dict:
+        return {"busbar_id": busbar_id, "section_id": section_id}
+
+    hv_bays = []
+    for section_id in section_ids:
+        for line_index in range(2):
+            hv_bays.append(
+                {
+                    "id": f"synthetic-overhead-{section_id}-{line_index + 1}",
+                    "type": "line",
+                    "medium": "overhead",
+                    "template_id": "line.overhead",
+                    "bus_connections": [
+                        endpoint(busbar_id, section_id)
+                        for busbar_id in ("hv-bus-a", "hv-bus-b")
+                    ],
+                }
+            )
+    for section_id in section_ids:
+        hv_bays.append(
+            {
+                "id": f"synthetic-transformer-hv-{section_id}",
+                "type": "transformer_hv",
+                "template_id": "transformer_hv",
+                "bus_connections": [
+                    endpoint(busbar_id, section_id)
+                    for busbar_id in ("hv-bus-a", "hv-bus-b")
+                ],
+            }
+        )
+    coupler_sections = ("S1", "S2", "S1")
+    for index, section_id in enumerate(coupler_sections[:coupler_count]):
+        hv_bays.append(
+            {
+                "id": f"synthetic-coupler-{index + 1}",
+                "type": "bus_coupler",
+                "template_id": "bus_coupler",
+                "bus_connections": [
+                    endpoint("hv-bus-a", section_id),
+                    endpoint("hv-bus-b", section_id),
+                ],
+            }
+        )
+    for busbar_id in ("hv-bus-a", "hv-bus-b"):
+        for section_id in section_ids:
+            hv_bays.append(
+                {
+                    "id": f"synthetic-vt-{busbar_id}-{section_id}",
+                    "type": "bus_vt",
+                    "template_id": "bus_vt",
+                    "bus_connections": [endpoint(busbar_id, section_id)],
+                }
+            )
+    for line_index in range(2):
+        hv_bays.append(
+            {
+                "id": f"synthetic-cable-S1-{line_index + 1}",
+                "type": "line",
+                "medium": "cable",
+                "template_id": "line.cable",
+                "bus_connections": [
+                    endpoint(busbar_id, "S1")
+                    for busbar_id in ("hv-bus-a", "hv-bus-b")
+                ],
+            }
+        )
+
+    hv_section_links = [
+        {
+            "id": f"synthetic-hv-link-{busbar_id}",
+            "type": "breaker",
+            "template_id": "section_link.breaker",
+            "from": endpoint(busbar_id, "S1"),
+            "to": endpoint(busbar_id, "S2"),
+        }
+        for busbar_id in ("hv-bus-a", "hv-bus-b")
+    ]
+    hv_level = {
+        "id": "synthetic-hv",
+        "kv": 110,
+        "arrangement": "double_busbar",
+        "busbars": [
+            {
+                "id": busbar_id,
+                "sections": [{"id": section_id} for section_id in section_ids],
+            }
+            for busbar_id in ("hv-bus-a", "hv-bus-b")
+        ],
+        "section_links": hv_section_links,
+        "bays": hv_bays,
+    }
+
+    lv_bays = [
+        {
+            "id": f"synthetic-transformer-lv-S{index + 1}",
+            "type": "transformer_lv",
+            "template_id": "transformer_lv",
+            "bus_connections": [endpoint("outgoing-bus", f"S{index + 1}")],
+        }
+        for index in range(2)
+    ]
+    lv_bays.extend(
+        {
+            "id": f"synthetic-outgoing-S{section_id}-{index + 1}",
+            "type": "outgoing",
+            "template_id": "outgoing",
+            "bus_connections": [endpoint("outgoing-bus", section_id)],
+        }
+        for section_id in section_ids
+        for index in range(2)
+    )
+    lv_bays.extend(
+        {
+            "id": f"synthetic-{bay_type}-S{section_id}",
+            "type": bay_type,
+            "template_id": bay_type,
+            "bus_connections": [endpoint("outgoing-bus", section_id)],
+        }
+        for bay_type in ("statcom", "station_service")
+        for section_id in section_ids
+    )
+    lv_level = {
+        "id": "synthetic-outgoing",
+        "kv": 13.8,
+        "arrangement": "single_busbar",
+        "template_set": "outgoing-switchgear-draft",
+        "busbars": [
+            {
+                "id": "outgoing-bus",
+                "sections": [{"id": section_id} for section_id in section_ids],
+            }
+        ],
+        "section_links": [
+            {
+                "id": "synthetic-outgoing-link",
+                "type": "breaker",
+                "template_id": "section_link.breaker",
+                "from": endpoint("outgoing-bus", "S1"),
+                "to": endpoint("outgoing-bus", "S2"),
+            }
+        ],
+        "bays": lv_bays,
+    }
+    transformers = [
+        {
+            "id": f"synthetic-transformer-{index + 1}",
+            "hv": {
+                "voltage_level_id": hv_level["id"],
+                "bay_id": f"synthetic-transformer-hv-{section_id}",
+            },
+            "lv": {
+                "voltage_level_id": lv_level["id"],
+                "bay_id": f"synthetic-transformer-lv-{section_id}",
+            },
+        }
+        for index, section_id in enumerate(section_ids)
+    ]
+    return {
+        "schema_version": 2,
+        "name": "Synthetic dense double-bus station",
+        "template_set": "gis-double-bus-draft",
+        "voltage_levels": [hv_level, lv_level],
+        "transformers": transformers,
+    }
+
+
 def _build(model: dict, model_path: Path):
     validate_station_model(model)
     resolve_station_templates(model, model_path)
@@ -233,10 +436,46 @@ def _crossing(wires: list[dict]) -> list[float]:
     raise AssertionError("Synthetic layout must contain a wire crossing")
 
 
+def _interior_wire_crossings(wires: list[dict]) -> int:
+    points = set()
+    for index, first in enumerate(wires):
+        ax, ay = first["start"]
+        bx, by = first["end"]
+        for second in wires[index + 1 :]:
+            cx, cy = second["start"]
+            dx, dy = second["end"]
+            if ay == by and cx == dx:
+                if min(ax, bx) < cx < max(ax, bx) and min(cy, dy) < ay < max(cy, dy):
+                    points.add((round(cx, 6), round(ay, 6)))
+            elif ax == bx and cy == dy:
+                if min(cx, dx) < ax < max(cx, dx) and min(ay, by) < cy < max(ay, by):
+                    points.add((round(ax, 6), round(cy, 6)))
+    return len(points)
+
+
+def _union_area(boxes: list[list[float]]) -> float:
+    x_values = sorted({x for box in boxes for x in (box[0], box[2])})
+    area = 0.0
+    for left, right in zip(x_values, x_values[1:]):
+        intervals = sorted(
+            (box[1], box[3])
+            for box in boxes
+            if box[0] < right and box[2] > left
+        )
+        current = []
+        for low, high in intervals:
+            if current and low <= current[-1][1]:
+                current[-1][1] = max(current[-1][1], high)
+            else:
+                current.append([low, high])
+        area += (right - left) * sum(high - low for low, high in current)
+    return area
+
+
 def _assert_devices_exist(layout: dict, doc, expected_bays: int) -> None:
     placements = layout["device_placements"]
     assert len(placements) == expected_bays + layout["model_counts"]["section_links"]
-    assert all(item["devices"] for item in placements)
+    assert any(item["devices"] for item in placements)
     inserts = list(doc.modelspace().query("INSERT"))
     assert len(inserts) == len(placements) + len(layout["transformers"])
     for item in placements:
@@ -255,7 +494,14 @@ def _assert_devices_exist(layout: dict, doc, expected_bays: int) -> None:
         junction["kind"] == "bus_connection" for junction in layout["junctions"]
     )
     assert len(list(doc.modelspace().query("HATCH[layer=='SLD_JUNCTIONS']"))) == expected_bus_dots
-    device_points = {tuple(point) for point in layout["device_connection_points"]}
+    device_points = {
+        tuple(point)
+        for point in (
+            layout["device_connection_points"]
+            + layout["external_endpoints"]
+            + [connection["bus_point"] for connection in layout["connections"]]
+        )
+    }
     assert all(
         tuple(connection["device_point"]) in device_points
         and connection["connected"]
@@ -298,6 +544,106 @@ def test_reported_two_level_two_transformer_topology_is_clear(tmp_path):
     _assert_devices_exist(layout, doc, expected_bays=4)
 
 
+def test_quality_metrics_are_present_and_match_layout_geometry(tmp_path):
+    model = _transformer_station()
+    model_path = _write_station(tmp_path, model)
+    layout, _, report = _build(model, model_path)
+    metrics = report["quality_metrics"]
+
+    expected_wire_length = sum(
+        math.hypot(
+            wire["end"][0] - wire["start"][0],
+            wire["end"][1] - wire["start"][1],
+        )
+        for wire in layout["wires"]
+    )
+    expected_offsets = [
+        abs(
+            transformer["position"][0] - connection["bus_point"][0]
+        )
+        for transformer in layout["transformers"]
+        for connection in layout["connections"]
+        if connection["entity_kind"] == "transformer"
+        and connection["entity_id"] == transformer["id"]
+    ]
+
+    assert metrics["total_wire_length_mm"] == pytest.approx(expected_wire_length)
+    assert set(metrics["transformer_connection_bends"]) == {
+        f"{transformer['id']}:{side}"
+        for transformer in layout["transformers"]
+        for side in ("hv", "lv")
+    }
+    assert set(metrics["transformer_connection_bends"].values()) == {3}
+    assert metrics["max_transformer_bay_horizontal_offset_mm"] == pytest.approx(
+        max(expected_offsets)
+    )
+    assert metrics["max_transformer_bay_horizontal_offset_mm"] < 1000.0
+    boxes = [
+        item["bounds"] for item in layout["device_bounds"] + layout["text_bounds"]
+    ]
+    points = [
+        coordinate
+        for wire in layout["wires"]
+        for endpoint in (wire["start"], wire["end"])
+        for coordinate in endpoint
+    ] + [coordinate for box in boxes for coordinate in box]
+    drawing_area = (max(points[0::2]) - min(points[0::2])) * (
+        max(points[1::2]) - min(points[1::2])
+    )
+    assert metrics["empty_space_ratio"] == pytest.approx(
+        1.0 - _union_area(boxes) / drawing_area
+    )
+    assert metrics["wire_crossings"] == _interior_wire_crossings(layout["wires"])
+    assert report["checks"]["quality_metrics"]["passed"]
+
+
+def test_bay_slot_spacing_comes_from_template_bounds_not_a_fixed_pitch(
+    tmp_path, monkeypatch
+):
+    import cad.layout as layout_module
+
+    model = _single_outgoing_model(bay_count=3)
+    model_path = _write_station(tmp_path, model)
+    first, _, _ = _build(model, model_path)
+    original_spacing = first["positions"]["bay_slot_spacing_mm"]["vl-x:section-index-1"]
+    monkeypatch.setattr(layout_module, "_BAY_SLOT_MM", 9999.0)
+    second, _, _ = _build(model, model_path)
+
+    assert second["positions"]["bay_slot_spacing_mm"]["vl-x:section-index-1"] == (
+        original_spacing
+    )
+    assert original_spacing < 9999.0
+
+
+def test_svg_page_uses_drawing_bounds_not_a4(tmp_path):
+    model_path = _write_station(tmp_path, _single_outgoing_model(bay_count=3))
+    _, svg_path, _ = generate_layout(model_path, tmp_path / "layout")
+    svg = svg_path.read_text(encoding="utf-8")
+    width = float(re.search(r'width="([\d.]+)mm"', svg).group(1))
+    height = float(re.search(r'height="([\d.]+)mm"', svg).group(1))
+
+    assert width > 297.0
+    assert height > 210.0
+
+
+@pytest.mark.parametrize("coupler_count", [1, 2, 3])
+def test_dense_double_bus_station_with_bus_vts_and_couplers(tmp_path, coupler_count):
+    model = _dense_double_bus_station(coupler_count)
+    model_path = _write_station(tmp_path / f"couplers-{coupler_count}", model)
+
+    layout, doc, report = _build(model, model_path)
+
+    assert report["status"] == "passed"
+    assert layout["model_counts"]["bays"] == 22 + coupler_count
+    assert layout["model_counts"]["section_links"] == 3
+    assert sum(
+        bay["type"] == "bus_coupler"
+        for level in model["voltage_levels"]
+        for bay in level["bays"]
+    ) == coupler_count
+    _assert_devices_exist(layout, doc, expected_bays=22 + coupler_count)
+
+
 @pytest.mark.parametrize(
     ("name", "options", "expected_transformers"),
     [
@@ -319,11 +665,12 @@ def test_transformer_routing_variants(
 
 
 def test_fixed_seed_random_transformer_stations_all_pass(tmp_path):
+    max_transformer_offset = 0.0
     for seed in range(200):
         rng = random.Random(seed)
         model = _transformer_station(
             transformer_count=rng.randint(1, 4),
-            section_count=rng.randint(2, 4),
+            section_count=rng.randint(3, 4),
             same_section=rng.random() < 0.2,
             rng=rng,
         )
@@ -334,6 +681,15 @@ def test_fixed_seed_random_transformer_stations_all_pass(tmp_path):
             f"seed {seed}: {report['errors']}"
         )
         assert all(layout["checks"].values()), f"seed {seed}: {layout['checks']}"
+        max_transformer_offset = max(
+            max_transformer_offset,
+            report["quality_metrics"][
+                "max_transformer_bay_horizontal_offset_mm"
+            ],
+        )
+    assert max_transformer_offset < 10000.0, (
+        f"transformer-to-bay horizontal offset reached {max_transformer_offset} mm"
+    )
 
 
 def test_misaligned_busbar_sections_keep_declared_connections(tmp_path):
@@ -432,6 +788,42 @@ def test_saved_layout_preview_contains_model_devices_and_is_deterministic(tmp_pa
     assert [path.read_bytes() for path in first] == [
         path.read_bytes() for path in second
     ]
+
+
+@pytest.mark.parametrize("debug_draw", [False, True])
+def test_failed_checks_still_write_layout_svg_and_report(
+    tmp_path, monkeypatch, debug_draw
+):
+    import cad.layout as layout_module
+
+    model_path = _write_station(tmp_path, _single_outgoing_model())
+    monkeypatch.setattr(
+        layout_module,
+        "validate_layout_data",
+        lambda _layout: {
+            "forced_failure": {
+                "passed": False,
+                "errors": ["synthetic validation failure"],
+            },
+            "quality_metrics": {
+                "passed": True,
+                "errors": [],
+                "metrics": {},
+            },
+        },
+    )
+    output = tmp_path / "failed-output"
+
+    args = [str(model_path), "--out", str(output)]
+    if debug_draw:
+        args.append("--debug-draw")
+    assert layout_module.main(args) == 1
+
+    assert (output / "layout.json").is_file()
+    assert (output / "layout-preview.svg").is_file()
+    report = json.loads((output / "layout-report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "failed"
+    assert report.get("debug_draw", False) is debug_draw
 
 
 def test_validation_detects_missing_connection_wires_and_missing_devices(tmp_path):

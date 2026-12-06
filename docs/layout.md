@@ -20,7 +20,7 @@ The output directory contains:
   orthogonal wire segments, junctions, labels, and model counts.
 - `layout-preview.svg`: rendered drawing preview.
 - `layout-report.json`: pass/fail status, summary, errors, check results, and
-  any layout reordering.
+  any layout reordering, plus quality metrics.
 
 The CLI validates the input model and resolves every template before layout.
 Missing or unsupported template data is reported with the relevant model field;
@@ -34,6 +34,10 @@ the command exits nonzero and includes the report path and failed checks.
   and aligned across busbars where possible.
 - Bays stay in model order within their anchored section. The current layout
   does not reorder bays; the report records this as unchanged.
+- Bay slot spacing is computed from the actual generated template extents plus
+  drawing clearance; the chosen spacing is recorded in
+  `positions.bay_slot_spacing_mm`. Section widths reserve enough room for those
+  slots rather than assuming a fixed bay pitch.
 - Each bay uses only its declared `bus_connections`. Selector-bank templates
   create one selector for each declared connection. Bays connected to
   differently indexed sections on different busbars retain those connections;
@@ -77,6 +81,15 @@ belong in the Python layout code.
 - Device counts matching the resolved templates and model entity counts.
 - No unexpected junctions, collinear wire overlaps, device/device overlaps,
   device/text overlaps, wire/device overlaps, or wire/text overlaps.
+- The report includes total wire length, bends for each HV/LV transformer
+  connection, maximum horizontal transformer-to-bay offset, empty-space ratio,
+  and unique orthogonal wire crossings. Length is the sum of segment lengths;
+  empty space is one minus the union area of device and text bounding boxes
+  divided by the full drawing-bounds area; crossings count intersections in
+  the interiors of perpendicular wire segments.
+- Quality checks require finite, non-negative wire length and transformer
+  offsets, an empty-space ratio in `[0, 1]`, non-negative crossing counts, and
+  no more than three bends on any transformer connection route.
 
 For wire/device checks, routed segments are tested against every device, even
 when the route belongs to the same bay. A declared connection may reach a
@@ -84,11 +97,17 @@ device only at its named terminal. Inline conductor segments generated as part
 of the template geometry are identified separately from routed segments; these
 are the electrical conductor drawn through inline symbols such as CTs.
 
+The SVG page is sized from the rendered drawing bounds, not a fixed A4 sheet.
 The SVG and JSON are deterministic for the same model, profile, template data,
 and symbol assets. Synthetic scenarios for one busbar, multi-section double
 busbars with multiple couplers, misaligned section indices, two and three
 voltage levels, no transformers, and at least 40 bays are covered by
 `tests/test_layout.py`.
+
+If a geometry check fails, the command still writes `layout.json`,
+`layout-preview.svg`, and `layout-report.json`, then exits nonzero. Use
+`--debug-draw` to explicitly mark the report as a diagnostic drawing; it also
+retains all three files and preserves the nonzero exit status.
 
 ## Scope and limitations
 
