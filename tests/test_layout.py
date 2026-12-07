@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import cad.layout as layout_module
 from cad.bay_templates import resolve_station_templates
 from cad.layout import (
     LayoutError,
@@ -940,6 +941,66 @@ def test_auto_scale_reports_when_the_sheet_is_too_small(tmp_path):
     )
 
 
+def test_sheet_fit_report_mode_warns_with_size_and_shortfall(tmp_path):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+
+    layout, _, report = build_layout(
+        model,
+        model_path,
+        usable_area_mm=(10.0, 10.0),
+        scale="1:10",
+        sheet_fit="report",
+    )
+
+    check = report["checks"]["sheet_fit"]
+    metrics = report["quality_metrics"]
+    assert report["status"] == "passed"
+    assert check["passed"]
+    assert check["errors"] == []
+    assert check["selected_scale"] == "1:10"
+    assert check["required_size_on_paper_mm"] == metrics["drawing_size_on_paper_mm"]
+    assert check["usable_area_mm"] == [10.0, 10.0]
+    assert check["shortfall_mm"] == pytest.approx(
+        [
+            max(0.0, metrics["drawing_size_on_paper_mm"][0] - 10.0),
+            max(0.0, metrics["drawing_size_on_paper_mm"][1] - 10.0),
+        ]
+    )
+    assert check["warnings"]
+    assert layout["checks"]["sheet_fit"]
+
+
+def test_sheet_fit_report_mode_keeps_other_checks_strict(tmp_path, monkeypatch):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+    original_validate = layout_module.validate_layout_data
+
+    def fail_an_unrelated_check(layout_data):
+        checks = original_validate(layout_data)
+        checks["synthetic_failure"] = {
+            "errors": ["synthetic non-sheet-fit failure"],
+            "passed": False,
+        }
+        return checks
+
+    monkeypatch.setattr(
+        layout_module, "validate_layout_data", fail_an_unrelated_check
+    )
+    _, _, report = build_layout(
+        model,
+        model_path,
+        usable_area_mm=(10.0, 10.0),
+        scale="1:10",
+        sheet_fit="report",
+    )
+
+    assert report["checks"]["sheet_fit"]["passed"]
+    assert not report["checks"]["synthetic_failure"]["passed"]
+    assert report["status"] == "failed"
+    assert any("synthetic non-sheet-fit failure" in error for error in report["errors"])
+
+
 def test_quality_cap_rejects_a_deliberately_long_bay_detour(tmp_path):
     model = _single_outgoing_model()
     model_path = _write_station(tmp_path, model)
@@ -1076,6 +1137,8 @@ def test_device_captions_can_be_restored_and_cli_flag_is_forwarded(
             str(output),
             "--scale",
             "1:10",
+            "--sheet-fit",
+            "report",
             "--usable-width-mm",
             "10000",
             "--usable-height-mm",
@@ -1085,7 +1148,11 @@ def test_device_captions_can_be_restored_and_cli_flag_is_forwarded(
     )
     assert result == 0, capsys.readouterr().err
     cli_layout = json.loads((output / "layout.json").read_text(encoding="utf-8"))
+    cli_report = json.loads(
+        (output / "layout-report.json").read_text(encoding="utf-8")
+    )
     assert cli_layout["device_captions"] is True
+    assert cli_report["sheet_fit_mode"] == "report"
     assert (output / "layout-preview.svg").stat().st_size > 0
 
 

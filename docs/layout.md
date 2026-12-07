@@ -12,6 +12,7 @@ records the geometry checks performed on every run. Example:
 ```powershell
 python -m cad.layout examples/station-multilevel.json --out output/layout
 python -m cad.layout examples/station-multilevel.json --out output/layout --scale auto
+python -m cad.layout examples/station-multilevel.json --out output/layout --sheet-fit report
 ```
 
 `--scale` accepts `auto` (the default) or a standard `1:n` scale through 1:10.
@@ -25,6 +26,12 @@ scales are also limited to the supported list through 1:10 and fail if the
 drawing does not fit at the requested scale. The breaker size is reported, with
 a warning below 4 mm; text below 2 mm remains a hard failure. Symbols remain
 at full model size.
+
+`--sheet-fit enforce|report` controls only the sheet-fit check and defaults to
+`enforce`, preserving the existing behavior. In `report` mode a sheet-fit
+failure is a warning; all other layout checks remain strict. The report
+includes the required paper size, usable area, shortfall in mm, and selected
+layout scale. Layout scale selection and geometry are unchanged by this option.
 
 The output directory contains:
 

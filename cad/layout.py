@@ -5901,6 +5901,7 @@ def build_layout(
     *,
     usable_area_mm: tuple[float, float] = _DEFAULT_USABLE_AREA_MM,
     scale: str = "auto",
+    sheet_fit: str = "enforce",
     text_height_paper_mm: float = _DEFAULT_TEXT_PAPER_HEIGHT_MM,
     label_max_chars: int = _DEFAULT_LABEL_MAX_CHARS,
     device_captions: bool = False,
@@ -5908,6 +5909,8 @@ def build_layout(
     """Build at the largest fitting standard scale, or at an explicit scale."""
     if not isinstance(scale, str):
         raise LayoutError("--scale: expected 'auto' or a standard 1:n scale")
+    if not isinstance(sheet_fit, str) or sheet_fit not in {"enforce", "report"}:
+        raise LayoutError("--sheet-fit: expected 'enforce' or 'report'")
     if not isinstance(device_captions, bool):
         raise LayoutError("--device-captions: expected a boolean value")
     explicit_denominator = _parse_scale(scale)
@@ -5958,14 +5961,14 @@ def build_layout(
         last_result = layout_data, doc, report
         checks = report["checks"]
         if explicit_denominator is not None:
-            return last_result
+            return _apply_sheet_fit_mode(*last_result, sheet_fit)
         if (
             first_sheet_fit_result is None
             and checks.get("sheet_fit", {}).get("passed", False)
         ):
             first_sheet_fit_result = last_result
         if all(result["passed"] for result in checks.values()):
-            return last_result
+            return _apply_sheet_fit_mode(*last_result, sheet_fit)
     if last_result is None:
         detail = f": {last_layout_error}" if last_layout_error else ""
         raise LayoutError(
@@ -5973,7 +5976,65 @@ def build_layout(
             f"{detail}"
         )
     assert last_result is not None
-    return first_sheet_fit_result or last_result
+    return _apply_sheet_fit_mode(
+        *(first_sheet_fit_result or last_result),
+        sheet_fit,
+    )
+
+
+def _apply_sheet_fit_mode(
+    layout_data: dict[str, Any],
+    _doc: ezdxf.EzDxf,
+    report: dict[str, Any],
+    mode: str,
+) -> tuple[dict[str, Any], ezdxf.EzDxf, dict[str, Any]]:
+    report["sheet_fit_mode"] = mode
+    if mode == "enforce":
+        return layout_data, _doc, report
+
+    metrics = report["quality_metrics"]
+    required_width, required_height = metrics["drawing_size_on_paper_mm"]
+    usable_width, usable_height = metrics["usable_area_mm"]
+    shortfall = [
+        round(max(0.0, required_width - usable_width), 6),
+        round(max(0.0, required_height - usable_height), 6),
+    ]
+    sheet_fit = report["checks"]["sheet_fit"]
+    sheet_fit.update(
+        {
+            "required_size_on_paper_mm": metrics["drawing_size_on_paper_mm"],
+            "usable_area_mm": metrics["usable_area_mm"],
+            "shortfall_mm": shortfall,
+            "selected_scale": metrics["selected_scale"],
+        }
+    )
+    if not metrics["sheet_fits"]:
+        fit_errors = list(sheet_fit["errors"])
+        warning = (
+            f"{fit_errors[0]}; shortfall is "
+            f"{shortfall[0]:.1f} × {shortfall[1]:.1f} mm"
+            if fit_errors
+            else (
+                f"drawing does not fit at {metrics['selected_scale']}; "
+                f"shortfall is {shortfall[0]:.1f} × {shortfall[1]:.1f} mm"
+            )
+        )
+        sheet_fit["errors"] = []
+        sheet_fit["warnings"] = [warning]
+        sheet_fit["passed"] = True
+        report["warnings"].append(warning)
+        report["errors"] = [
+            f"{check_name}: {error}"
+            for check_name, result in report["checks"].items()
+            for error in result.get("errors", [])
+        ]
+        report["status"] = (
+            "passed"
+            if all(result["passed"] for result in report["checks"].values())
+            else "failed"
+        )
+        layout_data["checks"]["sheet_fit"] = True
+    return layout_data, _doc, report
 
 
 def generate_layout(
@@ -5983,6 +6044,7 @@ def generate_layout(
     debug_draw: bool = False,
     usable_area_mm: tuple[float, float] = _DEFAULT_USABLE_AREA_MM,
     scale: str = "auto",
+    sheet_fit: str = "enforce",
     text_height_paper_mm: float = _DEFAULT_TEXT_PAPER_HEIGHT_MM,
     label_max_chars: int = _DEFAULT_LABEL_MAX_CHARS,
     device_captions: bool = False,
@@ -5995,6 +6057,7 @@ def generate_layout(
         model_path,
         usable_area_mm=usable_area_mm,
         scale=scale,
+        sheet_fit=sheet_fit,
         text_height_paper_mm=text_height_paper_mm,
         label_max_chars=label_max_chars,
         device_captions=device_captions,
@@ -6058,6 +6121,12 @@ def main(argv: list[str] | None = None) -> int:
         help="auto or a standard scale up to 1:10 (default: auto)",
     )
     parser.add_argument(
+        "--sheet-fit",
+        choices=("enforce", "report"),
+        default="enforce",
+        help="fail when the drawing does not fit, or report the shortfall",
+    )
+    parser.add_argument(
         "--text-height-paper-mm",
         type=float,
         default=_DEFAULT_TEXT_PAPER_HEIGHT_MM,
@@ -6082,6 +6151,7 @@ def main(argv: list[str] | None = None) -> int:
             debug_draw=args.debug_draw,
             usable_area_mm=(args.usable_width_mm, args.usable_height_mm),
             scale=args.scale,
+            sheet_fit=args.sheet_fit,
             text_height_paper_mm=args.text_height_paper_mm,
             label_max_chars=args.label_max_chars,
             device_captions=args.device_captions,
