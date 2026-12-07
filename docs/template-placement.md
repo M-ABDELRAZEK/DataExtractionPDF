@@ -40,12 +40,13 @@ also require extra care not to affect drawings or sessions the user already
 has open. The missing model-space viewport remains a gap to address in this
 option as well.
 
-## Recommendation
+## Recommendation and implementation status
 
-Prefer Option A if an AutoCAD round-trip confirms that the three OLE frames
-and `PROJECT_TITLE` attribute remain correct. It preserves the planned
-ezdxf-first writer and keeps COM limited to DXF-to-DWG conversion. Choose
-Option B only if the OLE payload or another template feature is demonstrably
-damaged by the DXF round-trip and cannot be preserved safely.
+Phase 5 implements the DXF-only portion of Option A: ezdxf loads the exported
+template, writes the drawing and paper-space viewport, and fills
+`PROJECT_TITLE`. The DXF round-trip preserves all three OLE frame entities by
+count; their rendered appearance still needs manual verification in AutoCAD.
 
-This is a design comparison only; neither workflow is implemented in Phase 4.
+AutoCAD/COM conversion to DWG is not part of this phase. If the OLE payload or
+another template feature is demonstrably damaged when opened in AutoCAD, revisit
+Option B in a separate phase.
