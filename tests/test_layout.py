@@ -14,6 +14,7 @@ from cad.layout import (
     LayoutError,
     build_layout,
     generate_layout,
+    main,
     validate_layout_data,
 )
 from cad.station_model import load_station_model, validate_station_model
@@ -955,6 +956,76 @@ def test_report_breaks_section_width_into_measured_component_envelopes(tmp_path)
     )
     assert breakdown["max_single_bay_component_envelope_mm"]["symbols"] > 0
     assert breakdown["max_single_bay_component_envelope_mm"]["bay_labels"] > 0
+
+
+def test_station_layout_omits_role_captions_and_does_not_invent_device_tags(
+    tmp_path,
+):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+
+    layout, doc, report = _build(model, model_path)
+
+    placement = layout["device_placements"][0]
+    block = doc.blocks[placement["block_name"]]
+    assert not list(block.query("TEXT[layer=='SLD_DEVICE_LABEL']"))
+    assert not list(block.query("MTEXT[layer=='SLD_DEVICE_LABEL']"))
+    assert all(device["role"] for device in placement["devices"])
+    assert all(not device.get("tag") for device in placement["devices"])
+    assert layout["device_captions"] is False
+    assert report["quality_metrics"]["tagged_device_count"] == 0
+
+
+def test_device_captions_can_be_restored_and_cli_flag_is_forwarded(
+    tmp_path, capsys
+):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path / "direct", model)
+
+    layout, doc, _ = _build(model, model_path, device_captions=True)
+    block = doc.blocks[layout["device_placements"][0]["block_name"]]
+    assert list(block.query("TEXT[layer=='SLD_DEVICE_LABEL']")) or list(
+        block.query("MTEXT[layer=='SLD_DEVICE_LABEL']")
+    )
+
+    output = tmp_path / "cli-output"
+    result = main(
+        [
+            str(model_path),
+            "--out",
+            str(output),
+            "--scale",
+            "1:10",
+            "--usable-width-mm",
+            "10000",
+            "--usable-height-mm",
+            "10000",
+            "--device-captions",
+        ]
+    )
+    assert result == 0, capsys.readouterr().err
+    cli_layout = json.loads((output / "layout.json").read_text(encoding="utf-8"))
+    assert cli_layout["device_captions"] is True
+    assert (output / "layout-preview.svg").stat().st_size > 0
+
+
+def test_station_layout_keeps_placeholder_marked_with_short_tbd_text(tmp_path):
+    model = _single_outgoing_model()
+    bay = model["voltage_levels"][0]["bays"][0]
+    bay["type"] = "statcom"
+    bay["template_id"] = "statcom"
+    model_path = _write_station(tmp_path, model)
+
+    layout, doc, _ = _build(model, model_path)
+
+    block = doc.blocks[layout["device_placements"][0]["block_name"]]
+    tbd_text = [
+        entity.dxf.text
+        for entity in block.query("TEXT[layer=='SLD_TBD']")
+        if "TBD" in entity.dxf.text
+    ]
+    assert "DETAILS TBD" in tbd_text
+    assert "STATCOM DETAILS TBD" not in tbd_text
 
 
 def test_report_records_longest_label_before_and_after_wrapping(tmp_path):

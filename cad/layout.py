@@ -221,6 +221,49 @@ def _set_geometry_text_style(
     return geometry
 
 
+def _prepare_station_geometry(
+    geometry: TemplateGeometry,
+    *,
+    device_captions: bool,
+) -> TemplateGeometry:
+    space = geometry.document.modelspace()
+    for label in _text_entities(space):
+        if label.dxf.layer != "SLD_TBD":
+            continue
+        if "DETAILS TBD" not in _text_content(label).upper():
+            continue
+        if label.dxftype() == "MTEXT":
+            label.text = "DETAILS TBD"
+        else:
+            label.dxf.text = "DETAILS TBD"
+
+    if device_captions:
+        return geometry
+
+    from cad.bay_templates import ROLE_LABEL_APPID
+
+    labels = [
+        label
+        for label in _text_entities(space)
+        if label.dxf.layer == "SLD_DEVICE_LABEL"
+    ]
+    for label in labels:
+        data = label.get_xdata(ROLE_LABEL_APPID)
+        if not data or data[0].code != 1000:
+            raise LayoutError(
+                "template device caption is missing its device association"
+            )
+        insert = geometry.document.entitydb.get(str(data[0].value))
+        if insert is None or insert.dxftype() != "INSERT":
+            raise LayoutError(
+                "template device caption references a missing device block"
+            )
+        role = " ".join(_text_content(label).replace("\\P", " ").split())
+        insert.set_xdata(ROLE_LABEL_APPID, [(1000, role)])
+        space.delete_entity(label)
+    return geometry
+
+
 def _fit_placeholder_boxes(space: Any, text_height_mm: float) -> None:
     labels = [
         label
@@ -677,10 +720,15 @@ def _device_points(
             point_world = _world(point_local, insert, angle)
             points[point.name] = [round(point_world[0], 6), round(point_world[1], 6)]
         world_insert = _world((x, y), insert, angle)
+        role = labels.get(entity.dxf.handle, "")
+        if not role and entity.has_xdata(ROLE_LABEL_APPID):
+            role_data = entity.get_xdata(ROLE_LABEL_APPID)
+            if role_data and role_data[0].code == 1000:
+                role = str(role_data[0].value)
         devices.append(
             {
                 "block": symbol,
-                "role": labels.get(entity.dxf.handle, ""),
+                "role": role,
                 "position": [round(world_insert[0], 6), round(world_insert[1], 6)],
                 "rotation": round((local_angle + angle) % 360.0, 6),
                 "connection_points": points,
@@ -2109,6 +2157,15 @@ def _quality_metrics(
         "section_column_width_breakdown_mm": layout_data.get(
             "positions", {}
         ).get("column_width_breakdown_mm", {}),
+        "tagged_device_count": sum(
+            bool(device.get("tag"))
+            for placement in layout_data.get("device_placements", [])
+            for device in placement.get("devices", [])
+        )
+        + sum(
+            bool(transformer.get("tag"))
+            for transformer in layout_data.get("transformers", [])
+        ),
         "sheet_area_fill_ratio": round(
             drawing_size_on_paper[0]
             * drawing_size_on_paper[1]
@@ -2197,6 +2254,7 @@ def _build_layout_at_scale(
     scale_denominator: float,
     text_height_paper_mm: float,
     label_max_chars: int,
+    device_captions: bool,
     scale_explicit: bool,
 ) -> tuple[dict[str, Any], ezdxf.EzDxf, dict[str, Any]]:
     """Resolve templates and build geometry, wires, connectivity and checks."""
@@ -2283,13 +2341,16 @@ def _build_layout_at_scale(
         for bay in level["bays"]:
             set_name, template = _template_for(model, level, bay, set_cache)
             geometry = _set_geometry_text_style(
-                build_template_geometry(
-                    set_name,
-                    template,
-                    libraries,
-                    profile=profile,
-                    preview_annotations=False,
-                    connection_count=len(bay["bus_connections"]),
+                _prepare_station_geometry(
+                    build_template_geometry(
+                        set_name,
+                        template,
+                        libraries,
+                        profile=profile,
+                        preview_annotations=False,
+                        connection_count=len(bay["bus_connections"]),
+                    ),
+                    device_captions=device_captions,
                 ),
                 text_height_model_mm,
                 label_max_chars,
@@ -2300,12 +2361,15 @@ def _build_layout_at_scale(
         for link in level.get("section_links", []):
             set_name, template = _template_for(model, level, link, set_cache)
             geometry = _set_geometry_text_style(
-                build_template_geometry(
-                    set_name,
-                    template,
-                    libraries,
-                    profile=profile,
-                    preview_annotations=False,
+                _prepare_station_geometry(
+                    build_template_geometry(
+                        set_name,
+                        template,
+                        libraries,
+                        profile=profile,
+                        preview_annotations=False,
+                    ),
+                    device_captions=device_captions,
                 ),
                 text_height_model_mm,
                 label_max_chars,
@@ -2473,20 +2537,23 @@ def _build_layout_at_scale(
             ]
             set_name = bay_geometry[bay["id"]][1]
             geometry = _set_geometry_text_style(
-                build_template_geometry(
-                    set_name,
-                    template,
-                    libraries,
-                    profile=profile,
-                    preview_annotations=False,
-                    connection_points=local_points,
-                    selector_join_y=(
-                        (
-                            mean_busbar_index - (len(level["busbars"]) - 1)
-                        )
-                        * spacing
-                        - clearance_by_level[level["id"]]
+                _prepare_station_geometry(
+                    build_template_geometry(
+                        set_name,
+                        template,
+                        libraries,
+                        profile=profile,
+                        preview_annotations=False,
+                        connection_points=local_points,
+                        selector_join_y=(
+                            (
+                                mean_busbar_index - (len(level["busbars"]) - 1)
+                            )
+                            * spacing
+                            - clearance_by_level[level["id"]]
+                        ),
                     ),
+                    device_captions=device_captions,
                 ),
                 text_height_model_mm,
                 label_max_chars,
@@ -3372,7 +3439,7 @@ def _build_layout_at_scale(
                 default=("", 0.0),
             )
             component_maxima[component] = round(value, 6)
-            component_owners[component] = owner or None
+            component_owners[component] = owner if value > 0.0 else None
         transformer_track_width = max(
             (transformer_track_extra_by_anchor.get(anchor, 0.0) for anchor in anchors),
             default=0.0,
@@ -3680,23 +3747,26 @@ def _build_layout_at_scale(
             )
             set_name, _ = _template_for(model, level, item, set_cache)
             geometry = _set_geometry_text_style(
-                build_template_geometry(
-                    set_name,
-                    template,
-                    libraries,
-                    profile=profile,
-                    preview_annotations=False,
-                    connection_points=local_points,
-                    selector_join_y=(
-                        min(
-                            point[1]
-                            for (level_id, _busbar_id, _section_id), point
-                            in points_by_section.items()
-                            if level_id == level["id"]
-                        )
-                        - anchor[1]
-                        - clearance_by_level[level["id"]]
+                _prepare_station_geometry(
+                    build_template_geometry(
+                        set_name,
+                        template,
+                        libraries,
+                        profile=profile,
+                        preview_annotations=False,
+                        connection_points=local_points,
+                        selector_join_y=(
+                            min(
+                                point[1]
+                                for (level_id, _busbar_id, _section_id), point
+                                in points_by_section.items()
+                                if level_id == level["id"]
+                            )
+                            - anchor[1]
+                            - clearance_by_level[level["id"]]
+                        ),
                     ),
+                    device_captions=device_captions,
                 ),
                 text_height_model_mm,
                 label_max_chars,
@@ -4897,6 +4967,7 @@ def _build_layout_at_scale(
         "text_height_paper_mm": round(float(text_height_paper_mm), 6),
         "text_height_model_mm": round(text_height_model_mm, 6),
         "label_max_chars": label_max_chars,
+        "device_captions": device_captions,
         "usable_area_mm": [
             round(float(usable_area_mm[0]), 6),
             round(float(usable_area_mm[1]), 6),
@@ -5041,10 +5112,13 @@ def build_layout(
     scale: str = "auto",
     text_height_paper_mm: float = _DEFAULT_TEXT_PAPER_HEIGHT_MM,
     label_max_chars: int = _DEFAULT_LABEL_MAX_CHARS,
+    device_captions: bool = False,
 ) -> tuple[dict[str, Any], ezdxf.EzDxf, dict[str, Any]]:
     """Build at the largest fitting standard scale, or at an explicit scale."""
     if not isinstance(scale, str):
         raise LayoutError("--scale: expected 'auto' or a standard 1:n scale")
+    if not isinstance(device_captions, bool):
+        raise LayoutError("--device-captions: expected a boolean value")
     explicit_denominator = _parse_scale(scale)
     candidates = (
         [explicit_denominator]
@@ -5063,6 +5137,7 @@ def build_layout(
                 scale_denominator=denominator,
                 text_height_paper_mm=text_height_paper_mm,
                 label_max_chars=label_max_chars,
+                device_captions=device_captions,
                 scale_explicit=explicit_denominator is not None,
             )
         except _ScaleDependentLayoutError as exc:
@@ -5100,6 +5175,7 @@ def generate_layout(
     scale: str = "auto",
     text_height_paper_mm: float = _DEFAULT_TEXT_PAPER_HEIGHT_MM,
     label_max_chars: int = _DEFAULT_LABEL_MAX_CHARS,
+    device_captions: bool = False,
 ) -> tuple[Path, Path, Path]:
     """Write deterministic layout JSON, SVG, and validation report."""
     model_path = Path(station_model_path)
@@ -5111,6 +5187,7 @@ def generate_layout(
         scale=scale,
         text_height_paper_mm=text_height_paper_mm,
         label_max_chars=label_max_chars,
+        device_captions=device_captions,
     )
     if debug_draw:
         report["debug_draw"] = True
@@ -5176,6 +5253,11 @@ def main(argv: list[str] | None = None) -> int:
         default=_DEFAULT_LABEL_MAX_CHARS,
         help="maximum characters per wrapped label line (default: 14)",
     )
+    parser.add_argument(
+        "--device-captions",
+        action="store_true",
+        help="draw device role captions alongside bay labels",
+    )
     args = parser.parse_args(argv)
     try:
         json_path, svg_path, report_path = generate_layout(
@@ -5186,6 +5268,7 @@ def main(argv: list[str] | None = None) -> int:
             scale=args.scale,
             text_height_paper_mm=args.text_height_paper_mm,
             label_max_chars=args.label_max_chars,
+            device_captions=args.device_captions,
         )
     except (StationModelError, BayTemplateError, LayoutError, OSError, ezdxf.DXFError) as exc:
         print(f"Layout failed: {exc}", file=sys.stderr)

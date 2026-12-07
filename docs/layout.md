@@ -83,8 +83,14 @@ the command exits nonzero and includes the report path and failed checks.
   tap points. Collinear overlapping wires are rejected.
 - Spare and future bays keep their model-derived slots and use dashed device
   geometry and wires. TBD template details remain on the `SLD_TBD` layer.
-- Labels use `name`, falling back to the model `id`. Every layout is marked
-  `DRAFT`. Text heights are in paper millimetres and become model height by
+- Station layouts show the wrapped bay `name`, falling back to its model `id`,
+  and do not invent device tags from IDs or roles. `tagged_device_count` in
+  the report records explicit tag fields present in resolved device records.
+  Device-role captions are omitted by default; pass `--device-captions` to
+  restore them. Template previews keep their captions. Placeholder labels are
+  shortened to `DETAILS TBD` in station layouts while their dashed TBD boxes
+  remain.
+- Every layout is marked `DRAFT`. Text heights are in paper millimetres and become model height by
   multiplying by the selected scale denominator. Label wrapping is applied
   before spacing is calculated, so a long model ID does not force an
   unnecessarily wide bay column. `positions.column_width_contributors` records
