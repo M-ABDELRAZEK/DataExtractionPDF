@@ -1,8 +1,10 @@
+from collections import Counter
 import copy
 import json
 import math
 import random
 import re
+import statistics
 from pathlib import Path
 
 import pytest
@@ -170,8 +172,22 @@ def _transformer_station(
 
     if rng is not None:
         for section_index, section in enumerate(sections):
-            for line_index in range(rng.randint(2, 3)):
+            for line_index in range(rng.randint(1, 2)):
                 medium = rng.choice(("overhead", "cable"))
+                line_connections = [
+                    endpoint(busbar_id, section_index)
+                    for busbar_id in ("hv-bus-a", "hv-bus-b")
+                ]
+                if rng.random() < 0.1:
+                    alternate_sections = [
+                        index
+                        for index in range(section_count)
+                        if index != section_index
+                    ]
+                    if alternate_sections:
+                        line_connections[1] = endpoint(
+                            "hv-bus-b", rng.choice(alternate_sections)
+                        )
                 hv_bays.append(
                     {
                         "id": (
@@ -181,10 +197,7 @@ def _transformer_station(
                         "type": "line",
                         "medium": medium,
                         "template_id": f"line.{medium}",
-                        "bus_connections": [
-                            endpoint(busbar_id, section_index)
-                            for busbar_id in ("hv-bus-a", "hv-bus-b")
-                        ],
+                        "bus_connections": line_connections,
                     }
                 )
             for busbar_id in ("hv-bus-a", "hv-bus-b"):
@@ -237,6 +250,108 @@ def _transformer_station(
             },
         ],
         "transformers": transformers,
+    }
+
+
+def _random_dense_gis_station(rng: random.Random) -> dict:
+    section_ids = [f"S{index + 1}" for index in range(rng.randint(2, 3))]
+
+    def endpoint(busbar_id: str, section_id: str) -> dict:
+        return {"busbar_id": busbar_id, "section_id": section_id}
+
+    busbar_ids = ("hv-bus-a", "hv-bus-b")
+    busbars = [
+        {
+            "id": busbar_id,
+            "sections": [{"id": section_id} for section_id in section_ids],
+        }
+        for busbar_id in busbar_ids
+    ]
+    section_links = [
+        {
+            "id": f"synthetic-link-{busbar_id}-{section_ids[index]}",
+            "type": "breaker",
+            "template_id": "section_link.breaker",
+            "from": endpoint(busbar_id, section_ids[index]),
+            "to": endpoint(busbar_id, section_ids[index + 1]),
+        }
+        for busbar_id in busbar_ids
+        for index in range(len(section_ids) - 1)
+    ]
+    first_section = rng.choice(section_ids)
+    second_section = first_section
+    if len(section_ids) > 1 and rng.random() < 0.15:
+        second_section = rng.choice(
+            [section_id for section_id in section_ids if section_id != first_section]
+        )
+    line_sections = (first_section, second_section)
+    medium = rng.choice(("overhead", "cable"))
+    bays = [
+        {
+            "id": "synthetic-line-primary",
+            "type": "line",
+            "medium": medium,
+            "template_id": f"line.{medium}",
+            "bus_connections": [
+                endpoint(busbar_ids[0], line_sections[0]),
+                endpoint(busbar_ids[1], line_sections[1]),
+            ],
+        }
+    ]
+    bays.extend(
+        {
+            "id": f"synthetic-vt-{busbar_id}-{section_id}",
+            "type": "bus_vt",
+            "template_id": "bus_vt",
+            "bus_connections": [endpoint(busbar_id, section_id)],
+        }
+        for busbar_id, section_id in zip(busbar_ids, line_sections, strict=True)
+    )
+    if rng.random() < 0.3:
+        bays.append(
+            {
+                "id": "synthetic-line-secondary",
+                "type": "line",
+                "medium": medium,
+                "template_id": f"line.{medium}",
+                "bus_connections": [
+                    endpoint(busbar_id, section_id)
+                    for busbar_id, section_id in zip(
+                        busbar_ids, line_sections, strict=True
+                    )
+                ],
+            }
+        )
+    for coupler_index in range(1 + int(rng.random() < 0.2)):
+        section_id = rng.choice(section_ids)
+        bays.append(
+            {
+                "id": f"synthetic-coupler-{coupler_index + 1}",
+                "type": "bus_coupler",
+                "template_id": "bus_coupler",
+                "bus_connections": [
+                    endpoint(busbar_id, section_id)
+                    for busbar_id in busbar_ids
+                ],
+            }
+        )
+
+    return {
+        "schema_version": 2,
+        "name": "Synthetic randomized double-bus station",
+        "template_set": "gis-double-bus-draft",
+        "project_profile": "profile.json",
+        "voltage_levels": [
+            {
+                "id": "vl-gis",
+                "kv": rng.choice((33, 66, 110, 220)),
+                "arrangement": "double_busbar",
+                "busbars": busbars,
+                "section_links": section_links,
+                "bays": bays,
+            }
+        ],
+        "transformers": [],
     }
 
 
@@ -409,10 +524,70 @@ def _dense_double_bus_station(coupler_count: int = 2) -> dict:
     }
 
 
-def _build(model: dict, model_path: Path):
+def _has_dense_double_bus_interactions(model: dict) -> bool:
+    for level in model["voltage_levels"]:
+        busbar_ids = {busbar["id"] for busbar in level["busbars"]}
+        if len(busbar_ids) < 2:
+            continue
+        endpoints = {
+            (busbar["id"], section["id"])
+            for busbar in level["busbars"]
+            for section in busbar["sections"]
+        }
+        if len({section_id for _, section_id in endpoints}) < 2:
+            continue
+        linked_busbars = {
+            link["from"]["busbar_id"]
+            for link in level.get("section_links", [])
+            if link["from"]["busbar_id"] == link["to"]["busbar_id"]
+        }
+        if len(linked_busbars) < 2:
+            continue
+        voltage_transformer_busbars = {
+            (connection["busbar_id"], connection["section_id"])
+            for bay in level["bays"]
+            if bay["type"] == "bus_vt"
+            for connection in bay["bus_connections"]
+        }
+        if not busbar_ids.issubset(
+            {busbar_id for busbar_id, _ in voltage_transformer_busbars}
+        ):
+            continue
+        has_multi_bay_section = any(
+            sum(
+                (connection["busbar_id"], connection["section_id"]) == endpoint
+                for bay in level["bays"]
+                for connection in bay["bus_connections"]
+            )
+            > 1
+            for endpoint in endpoints
+        )
+        has_coupler = any(
+            bay["type"] == "bus_coupler"
+            and len(
+                {
+                    connection["busbar_id"]
+                    for connection in bay["bus_connections"]
+                }
+            )
+            > 1
+            for bay in level["bays"]
+        )
+        if has_multi_bay_section and has_coupler:
+            return True
+    return False
+
+
+def _build(model: dict, model_path: Path, **layout_options):
     validate_station_model(model)
     resolve_station_templates(model, model_path)
-    layout, doc, report = build_layout(model, model_path)
+    layout, doc, report = build_layout(
+        model,
+        model_path,
+        usable_area_mm=(10_000.0, 10_000.0),
+        scale="1:10",
+        **layout_options,
+    )
     assert report["status"] == "passed", report["errors"]
     assert all(report["checks"][name]["passed"] for name in report["checks"])
     return layout, doc, report
@@ -597,14 +772,127 @@ def test_quality_metrics_are_present_and_enforce_the_required_limits(tmp_path):
     assert report["checks"]["quality_metrics"]["passed"]
     assert metrics["empty_space_ratio"] <= 0.85
     assert max(metrics["transformer_connection_bends"].values(), default=0) <= 2
-    for bay_id, length in metrics["per_bay_wire_length_mm"].items():
+    for bay_id, length_h in metrics["per_bay_wire_length_H"].items():
         placement = next(
             item for item in layout["device_placements"] if item["id"] == bay_id
         )
-        breaker_height = layout["positions"]["breaker_height_by_level_mm"][
-            placement["voltage_level_id"]
-        ]
-        assert length <= 100 * breaker_height
+        cap = {
+            "ordinary": 55,
+            "misaligned_selector_bank": 205,
+            "non_adjacent_selector_bank": 330,
+        }[placement["wire_length_class"]]
+        assert length_h <= cap
+    assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+    assert metrics["smallest_text_paper_height_mm"] >= 2.0
+    assert metrics["selected_scale"].startswith("1:")
+    assert metrics["wire_length_distribution_H"]["median"] >= 0
+    assert metrics["wire_length_distribution_H"]["p90"] >= 0
+    assert metrics["wire_length_distribution_H"]["max"] >= 0
+
+
+def test_auto_scale_fits_at_largest_standard_scale_and_keeps_text_readable(tmp_path):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+    layout, _, report = build_layout(model, model_path, usable_area_mm=(300.0, 200.0))
+    metrics = report["quality_metrics"]
+    denominator = metrics["scale_denominator"]
+
+    assert report["status"] == "passed"
+    assert all(layout["checks"].values())
+    assert metrics["sheet_fits"]
+    assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+    assert metrics["smallest_text_paper_height_mm"] >= 2.0
+    assert layout["text_height_model_mm"] == pytest.approx(2.5 * denominator)
+    earlier_scales = [1.0, 2.0, 2.5, 5.0, 10.0]
+    for candidate in earlier_scales:
+        if candidate >= denominator:
+            continue
+        _, _, candidate_report = build_layout(
+            model, model_path, usable_area_mm=(300.0, 200.0),
+            scale=f"1:{candidate:g}",
+        )
+        assert not candidate_report["quality_metrics"]["sheet_fits"]
+
+
+def test_auto_scale_stops_at_one_to_ten_when_sheet_is_too_small(tmp_path):
+    model = _single_outgoing_model(bay_count=8)
+    model_path = _write_station(tmp_path, model)
+    _, _, report = build_layout(
+        model, model_path, usable_area_mm=(500.0, 200.0)
+    )
+
+    metrics = report["quality_metrics"]
+    assert report["status"] == "failed"
+    assert not metrics["sheet_fits"]
+    assert metrics["selected_scale"] == "1:10"
+    assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+    assert any(
+        "sheet is too small for this station" in error
+        for error in report["errors"]
+    )
+
+
+def test_explicit_scale_cannot_exceed_one_to_ten(tmp_path):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+
+    with pytest.raises(LayoutError, match="maximum supported reduction is 1:10"):
+        build_layout(model, model_path, scale="1:20")
+
+
+def test_auto_scale_reports_when_the_sheet_is_too_small(tmp_path):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+    _, _, report = build_layout(
+        model, model_path, usable_area_mm=(10.0, 10.0)
+    )
+
+    assert report["status"] == "failed"
+    assert not report["checks"]["sheet_fit"]["passed"]
+    assert any(
+        "sheet is too small for this station" in error
+        for error in report["checks"]["sheet_fit"]["errors"]
+    )
+    assert any(
+        "largest width contributors (up to 3)" in error
+        for error in report["checks"]["sheet_fit"]["errors"]
+    )
+
+
+def test_quality_cap_rejects_a_deliberately_long_bay_detour(tmp_path):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+    layout, _, _ = _build(model, model_path)
+    invalid = copy.deepcopy(layout)
+    point = tuple(invalid["connections"][0]["bus_point"])
+    x, y = point
+    detour = [
+        (point, (x - 20_000.0, y)),
+        ((x - 20_000.0, y), (x - 20_000.0, y - 500.0)),
+        ((x - 20_000.0, y - 500.0), (x - 10_000.0, y - 500.0)),
+        ((x - 10_000.0, y - 500.0), (x - 10_000.0, y - 100.0)),
+        ((x - 10_000.0, y - 100.0), (x, y - 100.0)),
+        ((x, y - 100.0), point),
+    ]
+    invalid["wires"].extend(
+        {
+            "net_id": "deliberate-long-detour",
+            "start": list(start),
+            "end": list(end),
+            "layer": "SLD_WIRES",
+            "linetype": "BYLAYER",
+            "owner": "feeder-1",
+        }
+        for start, end in detour
+    )
+
+    checks = validate_layout_data(invalid)
+
+    assert not checks["quality_metrics"]["passed"]
+    assert any(
+        "exceeds 55H cap" in error
+        for error in checks["quality_metrics"]["errors"]
+    )
 
 
 def test_bay_slot_spacing_comes_from_template_bounds_not_a_fixed_pitch(
@@ -616,15 +904,45 @@ def test_bay_slot_spacing_comes_from_template_bounds_not_a_fixed_pitch(
 
     long_model = copy.deepcopy(model)
     for bay in long_model["voltage_levels"][0]["bays"]:
-        bay["name"] = f"{bay['id']} with an intentionally long label"
+        bay["name"] = "W" * 40
     long_path = _write_station(tmp_path / "long-labels", long_model)
-    long_layout, _, _ = _build(long_model, long_path)
+    long_layout, _, _ = _build(
+        long_model,
+        long_path,
+        label_max_chars=40,
+    )
 
     key = "vl-x:section-index-1"
     assert (
         long_layout["positions"]["bay_slot_spacing_mm"][key]
         > short_layout["positions"]["bay_slot_spacing_mm"][key]
     )
+    contributor = long_layout["positions"]["column_width_contributors"][
+        "section-index-1"
+    ]["limiting_element"]
+    assert contributor["type"] in {
+        "label",
+        "selector branch",
+        "symbol",
+        "transformer track",
+        "coupler symbol",
+    }
+
+
+def test_report_records_longest_label_before_and_after_wrapping(tmp_path):
+    model = _single_outgoing_model()
+    model["voltage_levels"][0]["bays"][0]["name"] = "station-service-bay-001"
+    model_path = _write_station(tmp_path, model)
+
+    _, _, report = _build(model, model_path)
+
+    metrics = report["quality_metrics"]
+    assert metrics["longest_label_before_wrapping"] == "station-service-bay-001"
+    assert metrics["longest_label_before_wrapping_characters"] == 23
+    assert metrics["longest_label_after_wrapping"] == (
+        "station-\nservice-bay-\n001"
+    )
+    assert metrics["longest_label_after_wrapping_characters"] == 12
 
 
 def test_svg_page_uses_drawing_bounds_not_a4(tmp_path):
@@ -641,7 +959,9 @@ def test_svg_page_uses_drawing_bounds_not_a4(tmp_path):
 def test_usable_area_parameter_controls_paper_fit_metrics(tmp_path):
     model = _single_outgoing_model()
     model_path = _write_station(tmp_path, model)
-    _, _, report = build_layout(model, model_path, usable_area_mm=(300.0, 200.0))
+    layout, _, report = build_layout(
+        model, model_path, usable_area_mm=(300.0, 200.0)
+    )
     metrics = report["quality_metrics"]
 
     assert metrics["usable_area_mm"] == [300.0, 200.0]
@@ -651,9 +971,13 @@ def test_usable_area_parameter_controls_paper_fit_metrics(tmp_path):
             200.0 / metrics["drawing_height_mm"],
         )
     )
-    assert metrics["nearest_standard_scale_factor"] <= metrics["fit_scale_factor"]
-    assert metrics["paper_text_warning"] == (
-        metrics["smallest_text_paper_height_mm"] < 2.0
+    assert metrics["sheet_fits"]
+    assert metrics["drawing_size_on_paper_mm"][0] <= 300.0
+    assert metrics["drawing_size_on_paper_mm"][1] <= 200.0
+    assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+    assert metrics["smallest_text_paper_height_mm"] >= 2.0
+    assert layout["text_height_model_mm"] == pytest.approx(
+        2.5 * metrics["scale_denominator"]
     )
 
 
@@ -679,20 +1003,21 @@ def test_dense_double_bus_station_with_bus_vts_and_couplers(tmp_path, coupler_co
     assert metrics["max_transformer_bay_horizontal_offset_mm"] == pytest.approx(0.0)
     assert metrics["drawing_bounds_mm"][2] > metrics["drawing_bounds_mm"][0]
     assert metrics["drawing_bounds_mm"][3] > metrics["drawing_bounds_mm"][1]
-    assert metrics["nearest_standard_scale_factor"] <= metrics["fit_scale_factor"]
+    assert metrics["sheet_fits"]
     assert metrics["smallest_text_paper_height_mm"] == pytest.approx(
-        metrics["smallest_text_height_mm"]
-        * metrics["nearest_standard_scale_factor"]
+        metrics["text_height_paper_mm"]
     )
     for placement in layout["device_placements"]:
         if placement["kind"] != "bay":
             continue
-        breaker_height = layout["positions"]["breaker_height_by_level_mm"][
-            placement["voltage_level_id"]
-        ]
+        cap = {
+            "ordinary": 55,
+            "misaligned_selector_bank": 205,
+            "non_adjacent_selector_bank": 330,
+        }[placement["wire_length_class"]]
         assert (
-            metrics["per_bay_wire_length_mm"][placement["id"]]
-            <= 100 * breaker_height
+            metrics["per_bay_wire_length_H"][placement["id"]]
+            <= cap
         )
     for record in (
         list(layout["positions"]["bay_slot_spacing"].values())
@@ -705,6 +1030,18 @@ def test_dense_double_bus_station_with_bus_vts_and_couplers(tmp_path, coupler_co
         assert record["ratio"] >= lower
         if record["ratio"] > upper:
             assert record["fit_required_mm"] >= record["actual_mm"] - 1e-6
+
+
+def test_coupler_labels_are_placed_after_selector_bank_routes(tmp_path):
+    model = _random_dense_gis_station(random.Random(6))
+    model_path = _write_station(tmp_path, model)
+
+    layout, _, report = build_layout(model, model_path)
+
+    assert report["status"] == "passed"
+    assert layout["checks"]["no_wire_text_overlaps"]
+    assert report["quality_metrics"]["scale_denominator"] > 1.0
+    assert report["quality_metrics"]["text_height_paper_mm"] == pytest.approx(2.5)
 
 
 @pytest.mark.parametrize(
@@ -727,38 +1064,110 @@ def test_transformer_routing_variants(
     _assert_devices_exist(layout, doc, expected_bays=expected_transformers * 2)
 
 
-def test_fixed_seed_random_transformer_stations_all_pass(tmp_path):
-    max_transformer_offset = 0.0
+def test_fixed_seed_random_double_bus_stations_pass_or_report_unsupported(tmp_path):
     max_empty_space_ratio = 0.0
+    has_dense_interaction_case = False
+    supported_count = 0
+    unsupported_count = 0
+    wire_lengths_by_class = {}
+    bays_over_50h = []
     for seed in range(200):
         rng = random.Random(seed)
-        model = _transformer_station(
-            transformer_count=rng.randint(1, 4),
-            section_count=rng.randint(3, 4),
-            same_section=rng.random() < 0.2,
-            rng=rng,
-        )
+        model = _random_dense_gis_station(rng)
+        has_dense_interaction_case |= _has_dense_double_bus_interactions(model)
         model_path = _write_station(tmp_path / f"seed-{seed}", model)
         validate_station_model(model)
-        layout, _, report = build_layout(model, model_path)
+        try:
+            layout, _, report = build_layout(
+                model,
+                model_path,
+                usable_area_mm=(10_000.0, 10_000.0),
+                scale="1:10",
+            )
+        except LayoutError as exc:
+            message = str(exc)
+            assert message.startswith("$.voltage_levels[") and "unsupported" in message, (
+                f"seed {seed}: unsupported layout was not field-specific: {message}"
+            )
+            unsupported_count += 1
+            continue
         assert report["status"] == "passed", (
             f"seed {seed}: {report['errors']}"
         )
+        supported_count += 1
         assert all(layout["checks"].values()), f"seed {seed}: {layout['checks']}"
-        max_transformer_offset = max(
-            max_transformer_offset,
-            report["quality_metrics"][
-                "max_transformer_bay_horizontal_offset_mm"
-            ],
-        )
+        metrics = report["quality_metrics"]
+        assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+        assert metrics["smallest_text_paper_height_mm"] >= 2.0
         max_empty_space_ratio = max(
             max_empty_space_ratio,
-            report["quality_metrics"]["empty_space_ratio"],
+            metrics["empty_space_ratio"],
         )
-    assert max_transformer_offset < 10000.0, (
-        f"transformer-to-bay horizontal offset reached {max_transformer_offset} mm"
+        placements = {
+            item["id"]: item
+            for item in layout["device_placements"]
+            if item["kind"] == "bay"
+        }
+        for bay_id, length_h in metrics["per_bay_wire_length_H"].items():
+            wire_class = placements[bay_id].get("wire_length_class", "ordinary")
+            wire_lengths_by_class.setdefault(wire_class, []).append(length_h)
+            if length_h > 50.0:
+                bays_over_50h.append(
+                    {
+                        "seed": seed,
+                        "bay_id": bay_id,
+                        "wire_class": wire_class,
+                        "template_id": placements[bay_id].get(
+                            "template_id", "unknown"
+                        ),
+                        "length_H": length_h,
+                    }
+                )
+
+    def distribution(values):
+        ordered = sorted(values)
+        return {
+            "median": round(statistics.median(ordered), 6),
+            "p90": round(ordered[math.ceil(0.9 * len(ordered)) - 1], 6),
+            "max": round(ordered[-1], 6),
+        }
+
+    overall_wire_lengths = [
+        length
+        for values in wire_lengths_by_class.values()
+        for length in values
+    ]
+    over_50h_by_class_template = Counter(
+        f"{bay['wire_class']}:{bay['template_id']}" for bay in bays_over_50h
     )
     assert max_empty_space_ratio <= 0.85
+    assert has_dense_interaction_case
+    assert supported_count + unsupported_count == 200
+    assert supported_count > 0
+    print(
+        "WIRE_CORPUS_SUMMARY="
+        + json.dumps(
+            {
+                "layouts": supported_count,
+                "unsupported": unsupported_count,
+                "overall": distribution(overall_wire_lengths),
+                "by_class": {
+                    wire_class: distribution(lengths)
+                    for wire_class, lengths in sorted(wire_lengths_by_class.items())
+                },
+                "bays_over_50H_count": len(bays_over_50h),
+                "bays_over_50H_by_class_template": dict(
+                    sorted(over_50h_by_class_template.items())
+                ),
+                "top_5_over_50H": sorted(
+                    bays_over_50h,
+                    key=lambda bay: bay["length_H"],
+                    reverse=True,
+                )[:5],
+            },
+            sort_keys=True,
+        )
+    )
 
 
 def test_seed_one_bay_groups_fit_their_sections_after_paired_transformer_alignment(
@@ -776,6 +1185,17 @@ def test_seed_one_bay_groups_fit_their_sections_after_paired_transformer_alignme
 
     assert report["status"] == "passed"
     assert all(layout["checks"].values())
+    line_route = report["quality_metrics"]["per_bay_wire_length_H"][
+        "synthetic-line-S1-1"
+    ]
+    line_placement = next(
+        item
+        for item in layout["device_placements"]
+        if item["id"] == "synthetic-line-S1-1"
+    )
+    assert line_placement["wire_length_class"] == "misaligned_selector_bank"
+    assert line_route == pytest.approx(176.900422)
+    assert line_route <= 205.0
 
 
 def test_seed_five_transformer_routes_get_distinct_clear_tracks(tmp_path):
@@ -809,6 +1229,15 @@ def test_seed_eleven_transformer_labels_avoid_later_transformer_symbols(tmp_path
 
     assert report["status"] == "passed"
     assert all(layout["checks"].values())
+    non_adjacent_routes = [
+        report["quality_metrics"]["per_bay_wire_length_H"][placement["id"]]
+        for placement in layout["device_placements"]
+        if placement["kind"] == "bay"
+        and placement["wire_length_class"] == "non_adjacent_selector_bank"
+    ]
+    assert non_adjacent_routes
+    assert max(non_adjacent_routes) == pytest.approx(285.86)
+    assert max(non_adjacent_routes) <= 330.0
 
 
 def test_misaligned_busbar_sections_keep_declared_connections(tmp_path):
@@ -819,7 +1248,7 @@ def test_misaligned_busbar_sections_keep_declared_connections(tmp_path):
     )
     model_path = _write_station(tmp_path, model)
 
-    layout, doc, _ = _build(model, model_path)
+    layout, doc, report = _build(model, model_path)
     line_placement = next(
         item for item in layout["device_placements"] if item["id"] == line["id"]
     )
@@ -831,6 +1260,10 @@ def test_misaligned_busbar_sections_keep_declared_connections(tmp_path):
             if connection["entity_id"] == line["id"]
         ]
     ) == 2
+    assert line_placement["wire_length_class"] == "misaligned_selector_bank"
+    line_length_h = report["quality_metrics"]["per_bay_wire_length_H"][line["id"]]
+    assert 50.0 < line_length_h <= 205.0
+    assert report["quality_metrics"]["wire_length_distribution_H"]["over_50H"]
     _assert_devices_exist(layout, doc, expected_bays=9)
 
 

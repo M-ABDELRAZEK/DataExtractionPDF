@@ -19,9 +19,11 @@ from ezdxf.addons.drawing.svg import SVGBackend
 
 from cad.bay_templates import (
     BayTemplateError,
+    _DeviceLabelPlacementError,
     load_transformer_template,
     load_project_profile,
     load_template_set,
+    _position_device_labels,
     project_profile_path,
     resolve_station_templates,
 )
@@ -38,26 +40,288 @@ _SPACING_TARGETS = {
     "bay_height": 25.0,
     "level_gap": 55.0,
 }
+_STANDARD_SCALE_DENOMINATORS = (
+    1.0,
+    2.0,
+    2.5,
+    5.0,
+    10.0,
+    20.0,
+    25.0,
+    50.0,
+    100.0,
+    200.0,
+    500.0,
+    1000.0,
+)
+_MAX_SCALE_DENOMINATOR = 10.0
+_SUPPORTED_SCALE_DENOMINATORS = tuple(
+    denominator
+    for denominator in _STANDARD_SCALE_DENOMINATORS
+    if denominator <= _MAX_SCALE_DENOMINATOR
+)
+_MIN_BREAKER_PAPER_HEIGHT_MM = 4.0
+_DEFAULT_TEXT_PAPER_HEIGHT_MM = 2.5
+_MIN_TEXT_PAPER_HEIGHT_MM = 2.0
+_DEFAULT_LABEL_MAX_CHARS = 14
 _SPACING_TOLERANCE = 0.30
 _SPACING_CLEARANCE_RATIO = 0.05
-_BAY_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS = 100.0
+_BAY_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS = 55.0
+_MISALIGNED_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS = 205.0
+_NON_ADJACENT_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS = 330.0
 _MAX_FOOTPRINT_EMPTY_SPACE_RATIO = 0.85
 _DEFAULT_USABLE_AREA_MM = (654.0, 558.0)
 
 
-@lru_cache(maxsize=4096)
-def _label_width(text: str) -> float:
+@lru_cache(maxsize=8192)
+def _label_width(text: str, height_mm: float) -> float:
     doc = ezdxf.new("R2018")
     entity = doc.modelspace().add_text(
         text,
-        dxfattribs={"height": 6.0, "insert": (0.0, 0.0)},
+        dxfattribs={"height": height_mm, "insert": (0.0, 0.0)},
     )
     bounds = bbox.extents([entity])
     return max(0.0, float(bounds.extmax.x - bounds.extmin.x))
 
 
+def _wrap_label_lines(text: str, max_chars: int) -> list[str]:
+    if max_chars < 1:
+        raise LayoutError("label_max_chars: expected a positive integer")
+    remaining = text.strip()
+    if not remaining:
+        return [""]
+    lines = []
+    while len(remaining) > max_chars:
+        split_at = next(
+            (
+                index + 1
+                for index in range(min(max_chars, len(remaining)) - 1, -1, -1)
+                if remaining[index] in "-_ "
+            ),
+            max_chars,
+        )
+        lines.append(remaining[:split_at].rstrip())
+        remaining = remaining[split_at:].lstrip()
+    if remaining:
+        lines.append(remaining)
+    return lines
+
+
+def _text_entities(space: Any) -> list[Any]:
+    return list(space.query("TEXT")) + list(space.query("MTEXT"))
+
+
+def _text_height(entity: Any) -> float:
+    return float(
+        entity.dxf.char_height
+        if entity.dxftype() == "MTEXT"
+        else entity.dxf.height
+    )
+
+
+def _text_content(entity: Any) -> str:
+    return (
+        entity.plain_text()
+        if entity.dxftype() == "MTEXT"
+        else str(entity.dxf.text)
+    )
+
+
+def _wrapped_label_width(text: str, height_mm: float, max_chars: int) -> float:
+    return max(
+        (_label_width(line, height_mm) for line in _wrap_label_lines(text, max_chars)),
+        default=0.0,
+    )
+
+
+def _add_wrapped_text(
+    space: Any,
+    text: str,
+    dxfattribs: dict[str, Any],
+    *,
+    max_chars: int,
+) -> Any:
+    lines = _wrap_label_lines(text, max_chars)
+    height = float(dxfattribs["height"])
+    if len(lines) == 1:
+        return space.add_text(text, dxfattribs=dxfattribs)
+    longest_line_width = max(_label_width(line, height) for line in lines)
+    mtext_attribs = {
+        key: value
+        for key, value in dxfattribs.items()
+        if key in {"layer", "style", "color", "rotation"}
+    }
+    mtext_attribs.update(
+        {
+            "insert": dxfattribs["insert"],
+            "char_height": height,
+            "width": max(longest_line_width, height),
+            "attachment_point": 7,
+        }
+    )
+    return space.add_mtext(r"\P".join(lines), dxfattribs=mtext_attribs)
+
+
+def _set_geometry_text_style(
+    geometry: TemplateGeometry,
+    height_mm: float,
+    max_chars: int,
+) -> TemplateGeometry:
+    space = geometry.document.modelspace()
+    for entity in list(space.query("TEXT")):
+        entity.dxf.height = height_mm
+    for entity in list(space.query("MTEXT")):
+        entity.dxf.char_height = height_mm
+    if geometry.resolved.template.get("entity_type") == "section_link":
+        for label in space.query("TEXT[layer=='SLD_DEVICE_LABEL']"):
+            label.dxf.rotation = -90.0
+    external_points = list(space.query("POINT[layer=='SLD_EXTERNAL']"))
+    external_labels = list(space.query("TEXT[layer=='SLD_EXTERNAL_LABEL']"))
+    if len(external_points) != len(external_labels):
+        raise LayoutError(
+            f"{geometry.resolved.template_set}."
+            f"{geometry.resolved.template['id']}: external marker/label count mismatch"
+        )
+    bay_type = geometry.resolved.template.get("bay_type")
+    if bay_type in {"statcom", "station_service"}:
+        _fit_placeholder_boxes(space, height_mm)
+    for point, label in zip(external_points, external_labels, strict=True):
+        location = point.dxf.location
+        label_width = _label_width(str(label.dxf.text), height_mm)
+        if bay_type in {"transformer_hv", "transformer_lv"}:
+            label_x = float(location.x) - label_width - height_mm
+        else:
+            label_x = float(location.x) + height_mm
+        label.dxf.insert = (
+            label_x,
+            float(location.y) - height_mm / 2.0,
+        )
+    bounds = _geometry_bounds(geometry)
+    search_step = max(height_mm, 12.0)
+    search_steps = max(
+        4,
+        math.ceil(max(bounds[2] - bounds[0], bounds[3] - bounds[1]) / search_step),
+    )
+    try:
+        _position_device_labels(
+            space,
+            max_chars=max_chars,
+            search_steps=search_steps,
+        )
+    except _DeviceLabelPlacementError as exc:
+        raise _ScaleDependentLayoutError(str(exc)) from exc
+    if geometry.resolved.template.get("entity_type") == "section_link":
+        label_offset = height_mm + 5.0
+        for label in (
+            list(space.query("TEXT[layer=='SLD_DEVICE_LABEL']"))
+            + list(space.query("MTEXT[layer=='SLD_DEVICE_LABEL']"))
+        ):
+            insert = label.dxf.insert
+            label.dxf.insert = (float(insert.x) + label_offset, float(insert.y))
+    return geometry
+
+
+def _fit_placeholder_boxes(space: Any, text_height_mm: float) -> None:
+    labels = [
+        label
+        for label in space.query("TEXT[layer=='SLD_TBD']")
+        if "DETAILS TBD" in str(label.dxf.text)
+    ]
+    boxes = list(space.query("LWPOLYLINE[layer=='SLD_TBD']"))
+    if len(labels) != len(boxes):
+        raise LayoutError(
+            "placeholder geometry: each details-TBD label must have one dashed box"
+        )
+    for label, box in zip(labels, boxes, strict=True):
+        box_bounds = _entity_bounds(box)
+        center_x = (box_bounds[0] + box_bounds[2]) / 2.0
+        center_y = (box_bounds[1] + box_bounds[3]) / 2.0
+        width = max(
+            box_bounds[2] - box_bounds[0],
+            _label_width(str(label.dxf.text), text_height_mm) + 10.0,
+        )
+        height = max(
+            box_bounds[3] - box_bounds[1],
+            text_height_mm + 10.0,
+        )
+        left, right = center_x - width / 2.0, center_x + width / 2.0
+        bottom, top = center_y - height / 2.0, center_y + height / 2.0
+        box.set_points(
+            [
+                (left, top),
+                (right, top),
+                (right, bottom),
+                (left, bottom),
+                (left, top),
+            ],
+            format="xy",
+        )
+        label.dxf.insert = (
+            left + 5.0,
+            center_y - text_height_mm / 2.0,
+        )
+
+
 class LayoutError(ValueError):
     """Station layout or geometry validation error with a field path."""
+
+
+class _ScaleDependentLayoutError(LayoutError):
+    """A text-placement failure that can change with the drawing scale."""
+
+
+def _format_scale(denominator: float) -> str:
+    return f"1:{denominator:g}"
+
+
+def _parse_scale(value: str) -> float | None:
+    if value == "auto":
+        return None
+    if not value.startswith("1:"):
+        raise LayoutError(
+            f"--scale: expected 'auto' or one of "
+            f"{', '.join(_format_scale(item) for item in _SUPPORTED_SCALE_DENOMINATORS)}"
+        )
+    try:
+        denominator = float(value[2:])
+    except ValueError as exc:
+        raise LayoutError(f"--scale: invalid standard scale {value!r}") from exc
+    if denominator not in _STANDARD_SCALE_DENOMINATORS:
+        raise LayoutError(
+            f"--scale: {value!r} is not in the standard scale list "
+            f"({', '.join(_format_scale(item) for item in _SUPPORTED_SCALE_DENOMINATORS)})"
+        )
+    if denominator > _MAX_SCALE_DENOMINATOR:
+        raise LayoutError(
+            f"--scale: maximum supported reduction is "
+            f"1:{_MAX_SCALE_DENOMINATOR:g}"
+        )
+    return denominator
+
+
+def _bay_wire_length_class(
+    level: dict[str, Any],
+    bay: dict[str, Any],
+    template: dict[str, Any],
+) -> str:
+    if template.get("connection_mode") != "selector_bank":
+        return "ordinary"
+    section_index_by_endpoint = {
+        (busbar["id"], section["id"]): index
+        for busbar in level["busbars"]
+        for index, section in enumerate(busbar["sections"])
+    }
+    section_indices = {
+        section_index_by_endpoint[
+            (connection["busbar_id"], connection["section_id"])
+        ]
+        for connection in bay["bus_connections"]
+    }
+    if len(section_indices) < 2:
+        return "ordinary"
+    if max(section_indices) - min(section_indices) > 1:
+        return "non_adjacent_selector_bank"
+    return "misaligned_selector_bank"
 
 
 def _rotate(point: Point, angle: float) -> Point:
@@ -246,6 +510,8 @@ def _route_to_busbar(
     wires: list[dict[str, Any]],
     owner: str | None = None,
     linetype: str = "BYLAYER",
+    lane_offset: float = 120.0,
+    lane_direction: float = 1.0,
 ) -> None:
     if _close_point(start, end):
         return
@@ -262,7 +528,7 @@ def _route_to_busbar(
         )
         return
     if math.isclose(start[1], end[1], abs_tol=_EPSILON):
-        lane = end[1] + 120.0
+        lane = end[1] + lane_direction * lane_offset
         lift = (start[0], lane)
         across = (end[0], lane)
         for segment_start, segment_end in ((start, lift), (lift, across), (across, end)):
@@ -300,6 +566,32 @@ def _route_to_busbar(
     )
 
 
+def _planned_route_segments(
+    start: Point,
+    end: Point,
+    *,
+    to_busbar: bool = False,
+    lane_offset: float = 120.0,
+    lane_direction: float = 1.0,
+) -> list[tuple[Point, Point]]:
+    if _close_point(start, end):
+        return []
+    if to_busbar and math.isclose(start[1], end[1], abs_tol=_EPSILON):
+        lane = end[1] + lane_direction * lane_offset
+        points = (start, (start[0], lane), (end[0], lane), end)
+    elif math.isclose(start[0], end[0], abs_tol=_EPSILON) or math.isclose(
+        start[1], end[1], abs_tol=_EPSILON
+    ):
+        points = (start, end)
+    else:
+        points = (start, (end[0], start[1]), end)
+    return [
+        (first, second)
+        for first, second in zip(points, points[1:])
+        if not _close_point(first, second)
+    ]
+
+
 def _route_waypoints(
     doc: ezdxf.EzDxf,
     points: list[Point],
@@ -307,6 +599,7 @@ def _route_waypoints(
     net_id: str,
     wires: list[dict[str, Any]],
     owner: str,
+    linetype: str = "BYLAYER",
 ) -> None:
     for start, end in zip(points, points[1:]):
         _add_line(
@@ -317,6 +610,7 @@ def _route_waypoints(
             net_id=net_id,
             wires=wires,
             owner=owner,
+            linetype=linetype,
         )
 
 
@@ -351,10 +645,23 @@ def _device_points(
     from cad.symbol_library import connection_points_from_block
 
     labels = {}
-    for label in geometry.document.modelspace().query("TEXT[layer=='SLD_DEVICE_LABEL']"):
+    label_entities = geometry.document.modelspace().query(
+        "TEXT[layer=='SLD_DEVICE_LABEL']"
+    )
+    label_entities.extend(
+        geometry.document.modelspace().query("MTEXT[layer=='SLD_DEVICE_LABEL']")
+    )
+    for label in label_entities:
         data = label.get_xdata(ROLE_LABEL_APPID)
         if data and data[0].code == 1000:
-            labels[data[0].value] = label.dxf.text
+            role = (
+                label.plain_text()
+                if label.dxftype() == "MTEXT"
+                else label.dxf.text
+            )
+            labels[data[0].value] = " ".join(
+                str(role).replace("\\P", " ").split()
+            )
 
     devices: list[dict[str, Any]] = []
     for entity in geometry.document.modelspace().query("INSERT"):
@@ -407,7 +714,11 @@ def _geometry_bounds(geometry: TemplateGeometry) -> tuple[float, float, float, f
 
 def _equipment_bounds(geometry: TemplateGeometry) -> tuple[float, float, float, float]:
     space = geometry.document.modelspace()
-    entities = list(space.query("INSERT")) + list(space.query("TEXT"))
+    entities = (
+        list(space.query("INSERT"))
+        + _text_entities(space)
+        + list(space.query("LINE[layer=='SLD_WIRES']"))
+    )
     if not entities:
         return _geometry_bounds(geometry)
     extents = bbox.extents(entities)
@@ -489,9 +800,9 @@ def _breaker_height_mm(
 def _maximum_text_height(geometries: list[TemplateGeometry]) -> float:
     return max(
         (
-            float(entity.dxf.height)
+            _text_height(entity)
             for geometry in geometries
-            for entity in geometry.document.modelspace().query("TEXT")
+            for entity in _text_entities(geometry.document.modelspace())
         ),
         default=0.0,
     )
@@ -553,11 +864,12 @@ def _position_template_labels(
     existing_devices: list[dict[str, Any]],
     existing_texts: list[dict[str, Any]],
     existing_wires: list[dict[str, Any]],
+    planned_wires: list[tuple[Point, Point]],
     field_path: str,
 ) -> None:
     space = geometry.document.modelspace()
     devices = list(space.query("INSERT"))
-    labels = list(space.query("TEXT"))
+    labels = _text_entities(space)
     own_device_bounds = [
         _world_bounds(_entity_bounds(entity), insert, angle)
         for entity in devices
@@ -576,65 +888,86 @@ def _position_template_labels(
             ),
         )
         for entity in space.query("LINE[layer=='SLD_WIRES']")
-    ]
+    ] + planned_wires
     for label in labels:
-        for _attempt in range(
-            len(existing_devices)
-            + len(existing_texts)
-            + len(existing_wires)
-            + len(own_device_bounds)
-            + len(labels)
-            + 1
-        ):
+        original_insert = tuple(label.dxf.insert)[:2]
+
+        def collides() -> bool:
             bounds = _world_bounds(_entity_bounds(label), insert, angle)
-            other_texts = [
+            if any(
+                _boxes_overlap(bounds, item["bounds"])
+                for item in existing_devices + existing_texts
+            ) or any(_boxes_overlap(bounds, other) for other in own_device_bounds):
+                return True
+            if any(
+                other is not label
+                and _boxes_overlap(
+                    bounds,
+                    _world_bounds(_entity_bounds(other), insert, angle),
+                )
+                for other in labels
+            ):
+                return True
+            return any(
+                _line_crosses_box(
+                    tuple(wire["start"]), tuple(wire["end"]), bounds
+                )
+                for wire in existing_wires
+            ) or any(
+                _line_crosses_box(start, end, bounds)
+                for start, end in own_wire_segments
+            )
+
+        if not collides():
+            continue
+        step_size = max(clearance_mm, _text_height(label) / 2.0)
+        all_bounds = (
+            own_device_bounds
+            + [item["bounds"] for item in existing_devices + existing_texts]
+            + [
                 _world_bounds(_entity_bounds(other), insert, angle)
                 for other in labels
-                if other is not label
             ]
-            collisions = [
-                item["bounds"] for item in existing_devices
-            ] + own_device_bounds + [
-                item["bounds"] for item in existing_texts
-            ] + other_texts
-            collisions = [
-                other for other in collisions if _boxes_overlap(bounds, other)
-            ]
-            for wire in existing_wires:
-                if _line_crosses_box(
-                    tuple(wire["start"]), tuple(wire["end"]), bounds
-                ):
-                    collisions.append(
-                        [
-                            min(wire["start"][0], wire["end"][0]) - 10.0,
-                            min(wire["start"][1], wire["end"][1]) - 10.0,
-                            max(wire["start"][0], wire["end"][0]) + 10.0,
-                            max(wire["start"][1], wire["end"][1]) + 10.0,
-                        ]
-                    )
-            for start, end in own_wire_segments:
-                if _line_crosses_box(start, end, bounds):
-                    collisions.append(
-                        [
-                            min(start[0], end[0]) - 10.0,
-                            min(start[1], end[1]) - 10.0,
-                            max(start[0], end[0]) + 10.0,
-                            max(start[1], end[1]) + 10.0,
-                        ]
-                    )
-            if not collisions:
-                break
-            world_shift = max(
-                other[2] - bounds[0] + clearance_mm
-                for other in collisions
-            )
-            local_shift = _inverse((world_shift, 0.0), angle)
-            label.dxf.insert = (
-                label.dxf.insert.x + local_shift[0],
-                label.dxf.insert.y + local_shift[1],
+        )
+        if all_bounds:
+            drawing_span = max(
+                max(bounds[2] for bounds in all_bounds)
+                - min(bounds[0] for bounds in all_bounds),
+                max(bounds[3] for bounds in all_bounds)
+                - min(bounds[1] for bounds in all_bounds),
             )
         else:
-            raise LayoutError(
+            drawing_span = step_size
+        search_limit = max(
+            8,
+            math.ceil(
+                (drawing_span + _text_height(label) + clearance_mm)
+                / step_size
+            )
+            + 2,
+        )
+        placed = False
+        for step in range(1, search_limit + 1):
+            offsets = (
+                (0.0, step * step_size),
+                (0.0, -step * step_size),
+                (step * step_size, 0.0),
+                (-step * step_size, 0.0),
+            )
+            for dx, dy in offsets:
+                local_shift = _inverse((dx, dy), angle)
+                label.dxf.insert = (
+                    float(original_insert[0]) + local_shift[0],
+                    float(original_insert[1]) + local_shift[1],
+                )
+                if not collides():
+                    placed = True
+                    break
+            if placed:
+                break
+        if not placed:
+            label.dxf.insert = original_insert
+            raise _ScaleDependentLayoutError(
                 f"{field_path}: could not place a template label without "
                 "overlapping a device, wire, or other label"
             )
@@ -800,6 +1133,43 @@ def _check_spacing_record(
         )
 
 
+def _sheet_fit_errors(
+    layout_data: dict[str, Any],
+    metrics: dict[str, Any],
+) -> list[str]:
+    if metrics["sheet_fits"]:
+        return []
+    usable_width, usable_height = metrics["usable_area_mm"]
+    paper_width, paper_height = metrics["drawing_size_on_paper_mm"]
+    scale = metrics["selected_scale"]
+    prefix = (
+        "sheet is too small for this station"
+        if not layout_data.get("scale_explicit", False)
+        else f"drawing at explicit scale {scale} does not fit"
+    )
+    contributors = sorted(
+        layout_data.get("positions", {}).get(
+            "column_width_contributors", {}
+        ).items(),
+        key=lambda item: item[1].get("width_mm", 0.0),
+        reverse=True,
+    )[:3]
+    contributor_detail = "; ".join(
+        f"{section_id}: {item['width_mm']:.1f} mm driven by "
+        f"{item['limiting_element']['type']} "
+        f"{item['limiting_element']['owner']}"
+        for section_id, item in contributors
+    )
+    message = (
+        f"{prefix} at {scale}: required {paper_width:.1f} × "
+        f"{paper_height:.1f} mm; usable area is "
+        f"{usable_width:.1f} × {usable_height:.1f} mm"
+    )
+    if contributor_detail:
+        message += f"; largest width contributors (up to 3): {contributor_detail}"
+    return [message]
+
+
 def validate_layout_data(layout_data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Rebuild connectivity and geometric checks from serialized coordinates."""
     wires = layout_data.get("wires", [])
@@ -941,6 +1311,12 @@ def validate_layout_data(layout_data: dict[str, Any]) -> dict[str, dict[str, Any
         tuple(layout_data.get("usable_area_mm", _DEFAULT_USABLE_AREA_MM)),
     )
     quality_errors = []
+    if quality_metrics["smallest_text_paper_height_mm"] < _MIN_TEXT_PAPER_HEIGHT_MM:
+        quality_errors.append(
+            "smallest text on paper is "
+            f"{quality_metrics['smallest_text_paper_height_mm']:.2f} mm; "
+            f"minimum is {_MIN_TEXT_PAPER_HEIGHT_MM:.2f} mm"
+        )
     if not math.isfinite(quality_metrics["total_wire_length_mm"]):
         quality_errors.append("total wire length is not finite")
     if quality_metrics["total_wire_length_mm"] < 0:
@@ -969,24 +1345,25 @@ def validate_layout_data(layout_data: dict[str, Any]) -> dict[str, dict[str, Any
         )
     if quality_metrics["wire_crossings"] < 0:
         quality_errors.append("wire crossing count is negative")
-    for bay_id, length in quality_metrics["per_bay_wire_length_mm"].items():
-        placement = next(
-            (
-                item
-                for item in layout_data.get("device_placements", [])
-                if item["id"] == bay_id
-            ),
-            None,
-        )
+    placements_by_id = {
+        item["id"]: item
+        for item in layout_data.get("device_placements", [])
+    }
+    for bay_id, length_h in quality_metrics["per_bay_wire_length_H"].items():
+        placement = placements_by_id.get(bay_id)
         if placement is None:
             continue
-        breaker_height = layout_data["positions"]["breaker_height_by_level_mm"][
-            placement["voltage_level_id"]
-        ]
-        if length > breaker_height * _BAY_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS:
+        wire_class = placement.get("wire_length_class", "ordinary")
+        if wire_class == "non_adjacent_selector_bank":
+            limit = _NON_ADJACENT_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS
+        elif wire_class == "misaligned_selector_bank":
+            limit = _MISALIGNED_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS
+        else:
+            limit = _BAY_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS
+        if length_h > limit:
             quality_errors.append(
-                f"{bay_id}: wire length {length:.3f} mm exceeds "
-                f"{_BAY_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS:g} breaker heights"
+                f"{bay_id}: wire length {length_h:.3f}H exceeds "
+                f"{limit:g}H cap for {wire_class} bays"
             )
     for key, spacing in layout_data.get("positions", {}).get(
         "bay_slot_spacing", {}
@@ -1105,6 +1482,10 @@ def validate_layout_data(layout_data: dict[str, Any]) -> dict[str, dict[str, Any
             "errors": quality_errors,
             "passed": not quality_errors,
         },
+        "sheet_fit": {
+            "errors": _sheet_fit_errors(layout_data, quality_metrics),
+            "passed": quality_metrics["sheet_fits"],
+        },
     }
 
 
@@ -1166,6 +1547,135 @@ def _candidate_collinear_overlap(
                 if overlap > _EPSILON:
                     return True
     return False
+
+
+def _choose_selector_route(
+    start: Point,
+    end: Point,
+    *,
+    direction: float,
+    track_spacing: float,
+    blocked_boxes: list[list[float]],
+    existing_wires: list[dict[str, Any]],
+    reserved_segments: list[tuple[Point, Point]],
+    reserved_lane_y: list[float],
+    field_path: str,
+) -> tuple[float, list[tuple[Point, Point]]]:
+    if track_spacing <= _EPSILON:
+        raise LayoutError(f"{field_path}: selector route track spacing must be positive")
+
+    max_distance = max(
+        (
+            abs(y - bound)
+            for box in blocked_boxes
+            for y in (start[1], end[1])
+            for bound in (box[1], box[3])
+        ),
+        default=track_spacing,
+    )
+    max_offset = max_distance + (len(reserved_lane_y) + 2) * track_spacing
+    track_count = math.ceil(max_offset / track_spacing)
+    reserved_wires = [
+        {"start": list(first), "end": list(second)}
+        for first, second in reserved_segments
+    ]
+
+    for candidate_direction in (direction, -direction):
+        for track_index in range(1, track_count + 1):
+            lane_offset = track_index * track_spacing
+            lane_y = end[1] + candidate_direction * lane_offset
+            if any(
+                abs(lane_y - reserved) < track_spacing
+                for reserved in reserved_lane_y
+            ):
+                continue
+            candidates = [
+                _planned_route_segments(
+                    start,
+                    end,
+                    to_busbar=True,
+                    lane_offset=lane_offset,
+                    lane_direction=candidate_direction,
+                )
+            ]
+            if math.isclose(start[1], end[1], abs_tol=_EPSILON):
+                for departure_direction in (-candidate_direction, candidate_direction):
+                    for departure_steps in (1, 2):
+                        escape_y = (
+                            start[1]
+                            + departure_direction * departure_steps * track_spacing
+                        )
+                        for shift_steps in (-2, -1, 1, 2):
+                            escape_x = start[0] + shift_steps * track_spacing
+                            points = (
+                                start,
+                                (start[0], escape_y),
+                                (escape_x, escape_y),
+                                (escape_x, lane_y),
+                                (end[0], lane_y),
+                                end,
+                            )
+                            candidates.append(
+                                [
+                                    (first, second)
+                                    for first, second in zip(
+                                        points, points[1:], strict=False
+                                    )
+                                    if not _close_point(first, second)
+                                ]
+                            )
+            for segments in candidates:
+                if any(
+                    _line_crosses_box(segment_start, segment_end, bounds)
+                    for segment_start, segment_end in segments
+                    for bounds in blocked_boxes
+                ):
+                    continue
+                if _candidate_collinear_overlap(
+                    existing_wires + reserved_wires,
+                    [
+                        {"start": list(segment_start), "end": list(segment_end)}
+                        for segment_start, segment_end in segments
+                    ],
+                ):
+                    continue
+                return lane_offset, candidate_direction, segments
+
+    raise LayoutError(
+        f"{field_path}: unsupported selector route; no orthogonal route channel "
+        "clears existing devices, labels, and wires"
+    )
+
+
+def _find_collinear_wire_overlap(
+    existing_wires: list[dict[str, Any]],
+    candidate_wires: list[dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    for candidate in candidate_wires:
+        ax, ay = candidate["start"]
+        bx, by = candidate["end"]
+        for existing in existing_wires:
+            cx, cy = existing["start"]
+            dx, dy = existing["end"]
+            horizontal = (
+                math.isclose(ay, by, abs_tol=_EPSILON)
+                and math.isclose(cy, dy, abs_tol=_EPSILON)
+                and math.isclose(ay, cy, abs_tol=_EPSILON)
+                and min(max(ax, bx), max(cx, dx))
+                - max(min(ax, bx), min(cx, dx))
+                > _EPSILON
+            )
+            vertical = (
+                math.isclose(ax, bx, abs_tol=_EPSILON)
+                and math.isclose(cx, dx, abs_tol=_EPSILON)
+                and math.isclose(ax, cx, abs_tol=_EPSILON)
+                and min(max(ay, by), max(cy, dy))
+                - max(min(ay, by), min(cy, dy))
+                > _EPSILON
+            )
+            if horizontal or vertical:
+                return candidate, existing
+    return None
 
 
 def _merge_collinear_wires(wires: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1352,6 +1862,18 @@ def _rectangle_union_area(boxes: list[list[float]]) -> float:
     return area
 
 
+def _percentile(values: list[float], percentile: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * percentile
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * (
+        position - lower
+    )
+
+
 def _quality_metrics(
     layout_data: dict[str, Any],
     usable_area_mm: tuple[float, float] = _DEFAULT_USABLE_AREA_MM,
@@ -1428,31 +1950,21 @@ def _quality_metrics(
         max(0.0, drawing_bounds[3] - drawing_bounds[1]) if coordinates else 0.0
     )
     usable_width, usable_height = usable_area_mm
+    scale_denominator = float(layout_data.get("scale_denominator", 1.0))
+    if scale_denominator <= 0.0:
+        scale_denominator = 1.0
+    scale_factor = 1.0 / scale_denominator
     fit_scale_factor = min(
         usable_width / drawing_width if drawing_width else 1.0,
         usable_height / drawing_height if drawing_height else 1.0,
     )
-    standard_denominators = (
-        1.0,
-        2.0,
-        2.5,
-        5.0,
-        10.0,
-        20.0,
-        25.0,
-        50.0,
-        100.0,
-        200.0,
-        500.0,
-        1000.0,
+    drawing_size_on_paper = (
+        drawing_width * scale_factor,
+        drawing_height * scale_factor,
     )
-    fitting_denominator = next(
-        (
-            denominator
-            for denominator in standard_denominators
-            if 1.0 / denominator <= fit_scale_factor + _EPSILON
-        ),
-        standard_denominators[-1],
+    sheet_fits = (
+        drawing_size_on_paper[0] <= usable_width + _EPSILON
+        and drawing_size_on_paper[1] <= usable_height + _EPSILON
     )
     text_heights = [
         float(item["height_mm"])
@@ -1460,7 +1972,54 @@ def _quality_metrics(
         if float(item.get("height_mm", 0.0)) > 0.0
     ]
     smallest_text_height = min(text_heights, default=0.0)
-    smallest_text_paper_height = smallest_text_height / fitting_denominator
+    smallest_text_paper_height = smallest_text_height * scale_factor
+    text_height_paper = float(
+        layout_data.get(
+            "text_height_paper_mm",
+            smallest_text_paper_height,
+        )
+    )
+    breaker_heights = layout_data.get("positions", {}).get(
+        "breaker_height_by_level_mm", {}
+    )
+    breaker_paper_heights = {
+        level_id: float(height) * scale_factor
+        for level_id, height in breaker_heights.items()
+    }
+    minimum_breaker_paper_height = min(
+        breaker_paper_heights.values(),
+        default=0.0,
+    )
+    label_records = layout_data.get("labels", [])
+    longest_label = max(
+        label_records,
+        key=lambda item: len(str(item.get("text", ""))),
+        default={},
+    )
+    longest_label_lines_for_text = longest_label.get(
+        "lines",
+        _wrap_label_lines(
+            str(longest_label.get("text", "")),
+            int(layout_data.get("label_max_chars", _DEFAULT_LABEL_MAX_CHARS)),
+        ),
+    )
+    longest_label_after_wrapping = "\n".join(
+        str(line) for line in longest_label_lines_for_text
+    )
+    longest_label_lines = max(
+        (
+            len(str(line))
+            for item in label_records
+            for line in item.get(
+                "lines",
+                _wrap_label_lines(
+                    str(item.get("text", "")),
+                    int(layout_data.get("label_max_chars", _DEFAULT_LABEL_MAX_CHARS)),
+                ),
+            )
+        ),
+        default=0,
+    )
     transformer_connections = {
         (
             connection["entity_id"],
@@ -1489,33 +2048,86 @@ def _quality_metrics(
             bends[f"{transformer['id']}:{side}"] = _bend_count(path)
             horizontal_offsets.append(abs(transformer_x - start[0]))
     per_bay_wire_length: dict[str, float] = {}
+    per_bay_wire_length_h: dict[str, float] = {}
     for placement in layout_data.get("device_placements", []):
         if placement.get("kind") != "bay":
             continue
-        per_bay_wire_length[placement["id"]] = round(
-            sum(
+        length_mm = sum(
                 math.hypot(
                     wire["end"][0] - wire["start"][0],
                     wire["end"][1] - wire["start"][1],
                 )
                 for wire in wires
                 if wire.get("owner") == placement["id"]
-            ),
+            )
+        per_bay_wire_length[placement["id"]] = round(length_mm, 6)
+        breaker_height = float(
+            breaker_heights.get(placement.get("voltage_level_id"), 0.0)
+        )
+        per_bay_wire_length_h[placement["id"]] = round(
+            length_mm / breaker_height if breaker_height > 0 else 0.0,
             6,
         )
+    wire_class_values: dict[str, list[float]] = defaultdict(list)
+    for placement in layout_data.get("device_placements", []):
+        bay_id = placement.get("id")
+        if bay_id in per_bay_wire_length_h:
+            wire_class_values[
+                placement.get("wire_length_class", "ordinary")
+            ].append(per_bay_wire_length_h[bay_id])
+    all_wire_lengths_h = list(per_bay_wire_length_h.values())
+    longest_wire_bay = max(
+        per_bay_wire_length_h,
+        key=per_bay_wire_length_h.get,
+        default=None,
+    )
     return {
         "drawing_bounds_mm": (
             [round(value, 6) for value in drawing_bounds] if coordinates else None
         ),
         "drawing_width_mm": round(drawing_width, 6),
         "drawing_height_mm": round(drawing_height, 6),
+        "drawing_size_on_paper_mm": [
+            round(drawing_size_on_paper[0], 6),
+            round(drawing_size_on_paper[1], 6),
+        ],
         "usable_area_mm": [round(usable_width, 6), round(usable_height, 6)],
         "fit_scale_factor": round(fit_scale_factor, 9),
-        "nearest_standard_scale": f"1:{fitting_denominator:g}",
-        "nearest_standard_scale_factor": round(1.0 / fitting_denominator, 9),
+        "selected_scale": layout_data.get(
+            "scale", _format_scale(scale_denominator)
+        ),
+        "scale_denominator": scale_denominator,
+        "scale_factor": round(scale_factor, 9),
+        "sheet_fits": sheet_fits,
+        "sheet_area_fill_ratio": round(
+            drawing_size_on_paper[0]
+            * drawing_size_on_paper[1]
+            / (usable_width * usable_height),
+            9,
+        ),
+        "text_height_paper_mm": round(text_height_paper, 6),
         "smallest_text_height_mm": round(smallest_text_height, 6),
         "smallest_text_paper_height_mm": round(smallest_text_paper_height, 6),
-        "paper_text_warning": smallest_text_paper_height < 2.0,
+        "breaker_height_on_paper_mm_by_level": {
+            level_id: round(height, 6)
+            for level_id, height in breaker_paper_heights.items()
+        },
+        "minimum_breaker_symbol_height_on_paper_mm": round(
+            minimum_breaker_paper_height, 6
+        ),
+        "breaker_symbol_paper_warning": (
+            minimum_breaker_paper_height < _MIN_BREAKER_PAPER_HEIGHT_MM
+        ),
+        "longest_label_before_wrapping": str(longest_label.get("text", "")),
+        "longest_label_before_wrapping_characters": len(
+            str(longest_label.get("text", ""))
+        ),
+        "longest_label_after_wrapping": longest_label_after_wrapping,
+        "longest_label_after_wrapping_characters": max(
+            (len(str(line)) for line in longest_label_lines_for_text),
+            default=0,
+        ),
+        "longest_wrapped_line_characters": longest_label_lines,
         "total_wire_length_mm": round(
             sum(
                 math.hypot(
@@ -1538,15 +2150,44 @@ def _quality_metrics(
             symbol_text_empty_space_ratio, 9
         ),
         "per_bay_wire_length_mm": per_bay_wire_length,
+        "per_bay_wire_length_H": per_bay_wire_length_h,
+        "wire_length_distribution_H": {
+            "median": round(_percentile(all_wire_lengths_h, 0.5), 6),
+            "p90": round(_percentile(all_wire_lengths_h, 0.9), 6),
+            "max": round(
+                per_bay_wire_length_h.get(longest_wire_bay, 0.0), 6
+            ),
+            "max_bay": longest_wire_bay,
+            "over_50H": sorted(
+                (
+                    {"bay_id": bay_id, "length_H": length}
+                    for bay_id, length in per_bay_wire_length_h.items()
+                    if length > 50.0
+                ),
+                key=lambda item: (-item["length_H"], item["bay_id"]),
+            ),
+            "by_class": {
+                wire_class: {
+                    "median": round(_percentile(values, 0.5), 6),
+                    "p90": round(_percentile(values, 0.9), 6),
+                    "max": round(max(values, default=0.0), 6),
+                }
+                for wire_class, values in sorted(wire_class_values.items())
+            },
+        },
         "wire_crossings": _wire_crossing_count(wires),
     }
 
 
-def build_layout(
+def _build_layout_at_scale(
     model: dict[str, Any],
     station_model_path: str | Path,
     *,
     usable_area_mm: tuple[float, float] = _DEFAULT_USABLE_AREA_MM,
+    scale_denominator: float,
+    text_height_paper_mm: float,
+    label_max_chars: int,
+    scale_explicit: bool,
 ) -> tuple[dict[str, Any], ezdxf.EzDxf, dict[str, Any]]:
     """Resolve templates and build geometry, wires, connectivity and checks."""
     if (
@@ -1562,6 +2203,23 @@ def build_layout(
         raise LayoutError(
             "usable_area_mm: expected positive finite width and height in mm"
         )
+    if (
+        isinstance(text_height_paper_mm, bool)
+        or not isinstance(text_height_paper_mm, (int, float))
+        or not math.isfinite(text_height_paper_mm)
+        or text_height_paper_mm < _MIN_TEXT_PAPER_HEIGHT_MM
+    ):
+        raise LayoutError(
+            "text_height_paper_mm: expected at least "
+            f"{_MIN_TEXT_PAPER_HEIGHT_MM:g} mm"
+        )
+    if (
+        isinstance(label_max_chars, bool)
+        or not isinstance(label_max_chars, int)
+        or label_max_chars < 1
+    ):
+        raise LayoutError("label_max_chars: expected a positive integer")
+    text_height_model_mm = text_height_paper_mm * scale_denominator
     resolved = resolve_station_templates(model, station_model_path)
     profile = load_project_profile(project_profile_path(model, station_model_path))
     libraries = {
@@ -1614,25 +2272,33 @@ def build_layout(
         )
         for bay in level["bays"]:
             set_name, template = _template_for(model, level, bay, set_cache)
-            geometry = build_template_geometry(
-                set_name,
-                template,
-                libraries,
-                profile=profile,
-                preview_annotations=False,
-                connection_count=len(bay["bus_connections"]),
+            geometry = _set_geometry_text_style(
+                build_template_geometry(
+                    set_name,
+                    template,
+                    libraries,
+                    profile=profile,
+                    preview_annotations=False,
+                    connection_count=len(bay["bus_connections"]),
+                ),
+                text_height_model_mm,
+                label_max_chars,
             )
             bay_geometry[bay["id"]] = (geometry, set_name, 0.0)
             templates[bay["id"]] = template
             resolved_index += 1
         for link in level.get("section_links", []):
             set_name, template = _template_for(model, level, link, set_cache)
-            geometry = build_template_geometry(
-                set_name,
-                template,
-                libraries,
-                profile=profile,
-                preview_annotations=False,
+            geometry = _set_geometry_text_style(
+                build_template_geometry(
+                    set_name,
+                    template,
+                    libraries,
+                    profile=profile,
+                    preview_annotations=False,
+                ),
+                text_height_model_mm,
+                label_max_chars,
             )
             link_geometry[link["id"]] = (geometry, set_name, 90.0)
             templates[link["id"]] = template
@@ -1796,20 +2462,24 @@ def build_layout(
                 for busbar_index in busbar_indices
             ]
             set_name = bay_geometry[bay["id"]][1]
-            geometry = build_template_geometry(
-                set_name,
-                template,
-                libraries,
-                profile=profile,
-                preview_annotations=False,
-                connection_points=local_points,
-                selector_join_y=(
-                    (
-                        mean_busbar_index - (len(level["busbars"]) - 1)
-                    )
-                    * spacing
-                    - clearance_by_level[level["id"]]
+            geometry = _set_geometry_text_style(
+                build_template_geometry(
+                    set_name,
+                    template,
+                    libraries,
+                    profile=profile,
+                    preview_annotations=False,
+                    connection_points=local_points,
+                    selector_join_y=(
+                        (
+                            mean_busbar_index - (len(level["busbars"]) - 1)
+                        )
+                        * spacing
+                        - clearance_by_level[level["id"]]
+                    ),
                 ),
+                text_height_model_mm,
+                label_max_chars,
             )
             geometry = _extend_template_remote(
                 geometry,
@@ -1851,6 +2521,7 @@ def build_layout(
     wires: list[dict[str, Any]] = []
     labels: list[dict[str, Any]] = []
     placements: list[dict[str, Any]] = []
+    placement_transform_by_id: dict[str, tuple[Point, float]] = {}
     busbar_data: list[dict[str, Any]] = []
     connections: list[dict[str, Any]] = []
     junctions: list[dict[str, Any]] = []
@@ -1865,6 +2536,8 @@ def build_layout(
     section_index_by_endpoint: dict[tuple[str, str, str], int] = {}
     bay_slot_pitches: dict[tuple[str, int], float] = {}
     bay_slot_widths: dict[tuple[str, int], float] = {}
+    bay_slot_sources: dict[tuple[str, int], dict[str, str]] = {}
+    transformer_track_required_by_anchor: dict[tuple[str, int], bool] = {}
     bay_slot_offsets: dict[str, float] = {}
     bay_pitch_records: dict[tuple[str, int], dict[str, Any]] = {}
     bay_groups_by_anchor: dict[tuple[str, int], list[dict[str, Any]]] = {}
@@ -1877,7 +2550,11 @@ def build_layout(
     coupler_half_spans: dict[str, float] = {}
     couplers_by_section: dict[tuple[str, str, str], list[tuple[str, int]]] = defaultdict(list)
     bay_label_widths = {
-        bay["id"]: _label_width(bay.get("name") or bay["id"])
+        bay["id"]: _wrapped_label_width(
+            bay.get("name") or bay["id"],
+            text_height_model_mm,
+            label_max_chars,
+        )
         for _, level in levels
         for bay in level["bays"]
     }
@@ -1945,7 +2622,11 @@ def build_layout(
                 half_span + clearance + index * (2.0 * half_span + clearance)
             )
     coupler_label_widths = {
-        bay_id: _label_width(bay.get("name") or bay_id)
+        bay_id: _wrapped_label_width(
+            bay.get("name") or bay_id,
+            text_height_model_mm,
+            label_max_chars,
+        )
         for _, level in levels
         for bay in level["bays"]
         if bay["type"] == "bus_coupler"
@@ -1953,7 +2634,11 @@ def build_layout(
     }
     section_label_width = max(
         (
-            _label_width(link.get("name") or link["id"])
+            _wrapped_label_width(
+                link.get("name") or link["id"],
+                text_height_model_mm,
+                label_max_chars,
+            )
             for _, level in levels
             for link in level.get("section_links", [])
         ),
@@ -1998,6 +2683,8 @@ def build_layout(
     def update_bay_slots() -> None:
         bay_slot_pitches.clear()
         bay_slot_widths.clear()
+        bay_slot_sources.clear()
+        transformer_track_required_by_anchor.clear()
         bay_slot_offsets.clear()
         bay_pitch_records.clear()
         bay_order_changes.clear()
@@ -2288,9 +2975,12 @@ def build_layout(
             ]
             actual_pitch = min(adjacent_pitches, default=bay_slot_pitches[anchor])
             bay_slot_pitches[anchor] = actual_pitch
+            local_fit_required = bay_pitch_records[anchor]["fit_required_mm"]
+            transformer_track_required_by_anchor[anchor] = (
+                paired_fit_required[anchor] > local_fit_required + _EPSILON
+            )
             bay_pitch_records[anchor]["fit_required_mm"] = max(
-                bay_pitch_records[anchor]["fit_required_mm"],
-                paired_fit_required[anchor],
+                local_fit_required, paired_fit_required[anchor]
             )
             bay_pitch_records[anchor]["actual_mm"] = actual_pitch
             bay_pitch_records[anchor]["ratio"] = (
@@ -2353,6 +3043,73 @@ def build_layout(
                 for bay in bay_groups_by_anchor[anchor]:
                     bay_slot_offsets[bay["id"]] += common_shift
 
+        paired_bay_partner = {
+            bay_id: partner_id
+            for transformer_pairs in aligned_transformers_by_column.values()
+            for (
+                _transformer_id,
+                _hv_anchor,
+                hv_bay_id,
+                _lv_anchor,
+                lv_bay_id,
+            ) in transformer_pairs
+            for bay_id, partner_id in (
+                (hv_bay_id, lv_bay_id),
+                (lv_bay_id, hv_bay_id),
+            )
+        }
+        max_spacing_passes = max(
+            1,
+            sum(len(group) for group in bay_groups_by_anchor.values()) ** 2,
+        )
+        for spacing_pass in range(max_spacing_passes):
+            moved = False
+            for anchor, grouped_bays in bay_groups_by_anchor.items():
+                local_bounds_by_bay = {
+                    bay["id"]: bounds
+                    for bay, bounds in zip(
+                        grouped_bays,
+                        local_bounds_by_anchor[anchor],
+                        strict=True,
+                    )
+                }
+                ordered = sorted(
+                    grouped_bays,
+                    key=lambda bay: bay_slot_offsets[bay["id"]],
+                )
+                for index, (first, second) in enumerate(
+                    zip(ordered, ordered[1:], strict=False)
+                ):
+                    required_gap = (
+                        local_bounds_by_bay[first["id"]][1]
+                        - local_bounds_by_bay[second["id"]][0]
+                        + clearance_by_level[anchor[0]]
+                    )
+                    actual_gap = (
+                        bay_slot_offsets[second["id"]]
+                        - bay_slot_offsets[first["id"]]
+                    )
+                    if actual_gap >= required_gap - _EPSILON:
+                        continue
+                    shift = required_gap - actual_gap
+                    shifted_ids = sorted(
+                        bay["id"] for bay in ordered[index + 1 :]
+                    )
+                    for bay_id in shifted_ids:
+                        bay_slot_offsets[bay_id] += shift
+                    for bay_id in shifted_ids:
+                        partner_id = paired_bay_partner.get(bay_id)
+                        if partner_id is not None:
+                            bay_slot_offsets[partner_id] += shift
+                    moved = True
+            if not moved:
+                break
+        else:
+            raise LayoutError(
+                "$.voltage_levels: cannot place bay labels and wires without "
+                "overlap while preserving transformer alignment"
+            )
+
         for anchor, grouped_bays in bay_groups_by_anchor.items():
             local_bounds = local_bounds_by_anchor[anchor]
             envelope_left = min(
@@ -2370,11 +3127,75 @@ def build_layout(
             bay_slot_widths[anchor] = 2.0 * max(
                 abs(envelope_left), abs(envelope_right)
             )
+            final_pitches = [
+                bay_slot_offsets[second["id"]] - bay_slot_offsets[first["id"]]
+                for first, second in zip(
+                    sorted(
+                        grouped_bays,
+                        key=lambda bay: bay_slot_offsets[bay["id"]],
+                    ),
+                    sorted(
+                        grouped_bays,
+                        key=lambda bay: bay_slot_offsets[bay["id"]],
+                    )[1:],
+                    strict=False,
+                )
+            ]
+            actual_pitch = min(final_pitches, default=bay_slot_pitches[anchor])
+            bay_slot_pitches[anchor] = actual_pitch
+            bay_pitch_records[anchor]["actual_mm"] = actual_pitch
+            bay_pitch_records[anchor]["ratio"] = (
+                actual_pitch / breaker_height_by_level[anchor[0]]
+            )
+            bay_pitch_records[anchor]["growth_mm"] = max(
+                0.0,
+                actual_pitch - bay_pitch_records[anchor]["target_mm"],
+            )
+            furthest_bay = max(
+                zip(grouped_bays, local_bounds, strict=True),
+                key=lambda pair: max(
+                    abs(bay_slot_offsets[pair[0]["id"]] + pair[1][0]),
+                    abs(bay_slot_offsets[pair[0]["id"]] + pair[1][1]),
+                ),
+            )[0]
+            geometry_width = (
+                bay_geometry_bounds[furthest_bay["id"]][2]
+                - bay_geometry_bounds[furthest_bay["id"]][0]
+            )
+            label_width = bay_label_widths[furthest_bay["id"]]
+            transformer_ids = sorted(
+                pair[0]
+                for pairs in aligned_transformers_by_column.values()
+                for pair in pairs
+                if anchor in (pair[1], pair[3])
+            )
+            if (
+                transformer_track_required_by_anchor.get(anchor, False)
+                and transformer_ids
+            ):
+                limiting_type = "transformer track"
+                limiting_owner = ", ".join(transformer_ids)
+            elif label_width > geometry_width:
+                limiting_type = "label"
+                limiting_owner = furthest_bay["id"]
+            else:
+                bay_template = templates[furthest_bay["id"]]
+                limiting_type = (
+                    "selector branch"
+                    if bay_template.get("connection_mode") == "selector_bank"
+                    else "symbol"
+                )
+                limiting_owner = furthest_bay["id"]
+            bay_slot_sources[anchor] = {
+                "type": limiting_type,
+                "owner": limiting_owner,
+            }
 
-    def section_widths() -> list[float]:
+    def section_widths() -> tuple[list[float], dict[str, dict[str, Any]]]:
         widths = []
+        contributors: dict[str, dict[str, Any]] = {}
         for section_index in range(max_section_count):
-            required_widths = []
+            required_widths: list[tuple[float, dict[str, str]]] = []
             for _, level in levels:
                 for busbar in level["busbars"]:
                     if section_index >= len(busbar["sections"]):
@@ -2399,48 +3220,77 @@ def build_layout(
                         ),
                         default=0.0,
                     )
+                    linked_couplers = couplers_by_section.get(coupler_key, [])
+                    bay_width = bay_slot_widths.get(
+                        (level["id"], section_index), 0.0
+                    ) + 2.0 * clearance_by_level[level["id"]]
                     required_widths.append(
-                        max(
+                        (
                             breaker_height_by_level[level["id"]] * 1.3,
-                            bay_slot_widths.get(
-                                (level["id"], section_index), 0.0
-                            )
-                            + 2.0 * clearance_by_level[level["id"]],
+                            {
+                                "type": "breaker-height minimum",
+                                "owner": level["id"],
+                            },
+                        )
+                    )
+                    bay_source = bay_slot_sources.get(
+                        (level["id"], section_index),
+                        {"type": "symbol", "owner": level["id"]},
+                    )
+                    required_widths.append((bay_width, bay_source))
+                    required_widths.append(
+                        (
                             2.0
                             * (
                                 max_coupler_offset
                                 + max(
                                     (
                                         coupler_half_spans[bay_id]
-                                        for bay_id, _ in couplers_by_section.get(
-                                            coupler_key, []
-                                        )
+                                        for bay_id, _ in linked_couplers
                                     ),
                                     default=0.0,
                                 )
                                 + clearance_by_level[level["id"]]
                             ),
+                            {
+                                "type": "coupler symbol",
+                                "owner": max(
+                                    linked_couplers,
+                                    key=lambda item: coupler_half_spans[item[0]],
+                                    default=(level["id"], 0),
+                                )[0],
+                            },
+                        )
+                    )
+                    required_widths.append(
+                        (
                             2.0
                             * (
                                 max_coupler_offset
                                 + max_coupler_label_width
                                 + clearance_by_level[level["id"]]
                             ),
+                            {
+                                "type": "label",
+                                "owner": max(
+                                    linked_couplers,
+                                    key=lambda item: coupler_label_widths[item[0]],
+                                    default=(level["id"], 0),
+                                )[0],
+                            },
                         )
                     )
-            widths.append(
-                max(
-                    required_widths,
-                    default=max(
-                        (
-                            breaker_height_by_level[level["id"]] * 1.3
-                            for _, level in levels
-                        ),
-                        default=0.0,
-                    ),
-                )
+            width, contributor = max(
+                required_widths,
+                key=lambda item: item[0],
+                default=(0.0, {"type": "empty", "owner": "none"}),
             )
-        return widths
+            widths.append(width)
+            contributors[f"section-index-{section_index + 1}"] = {
+                "width_mm": round(width, 6),
+                "limiting_element": contributor,
+            }
+        return widths, contributors
 
     def section_positions(widths: list[float]) -> list[float]:
         positions = []
@@ -2451,7 +3301,7 @@ def build_layout(
         return positions
 
     update_bay_slots()
-    widths = section_widths()
+    widths, column_width_contributors = section_widths()
     x_positions = section_positions(widths)
     transformers_by_gap: list[list[tuple[dict[str, Any], float]]] = [
         [] for _ in range(max(0, len(levels) - 1))
@@ -2577,17 +3427,36 @@ def build_layout(
         for _, level in levels
         for link in level.get("section_links", [])
     ]
+    def _instance_priority(instance: tuple[Any, ...]) -> int:
+        item_id, item, level, _geometry, entity_kind = instance
+        if entity_kind == "section_link":
+            return 1
+        if item.get("type") in {"transformer_hv", "transformer_lv"}:
+            return 0
+        if templates[item_id].get("connection_mode") != "selector_bank":
+            if item["type"] == "bus_coupler":
+                return 5
+            return 0
+        section_index_by_endpoint = {
+            (busbar["id"], section["id"]): index
+            for busbar in level["busbars"]
+            for index, section in enumerate(busbar["sections"])
+        }
+        section_indices = {
+            section_index_by_endpoint[
+                (connection["busbar_id"], connection["section_id"])
+            ]
+            for connection in item["bus_connections"]
+        }
+        return 2 if len(section_indices) > 1 else 3
+
     all_template_instances.sort(
         key=lambda instance: (
             level_order_index[instance[2]["id"]],
-            2
-            if instance[4] == "bay"
-            and instance[1]["type"] == "bus_coupler"
-            else 1
-            if instance[4] == "section_link"
-            else 0,
+            _instance_priority(instance),
         )
     )
+    selector_route_tracks_by_level: dict[str, list[float]] = {}
     for serial, (item_id, item, level, geometry, entity_kind) in enumerate(
         all_template_instances, start=1
     ):
@@ -2659,32 +3528,71 @@ def build_layout(
                 else direction_by_level[level["id"]]
             )
             angle = 180.0 if direction == "up" else 0.0
+            busbar_indices = [
+                next(
+                    index
+                    for index, busbar in enumerate(level["busbars"])
+                    if busbar["id"] == connection["busbar_id"]
+                )
+                for connection in raw_connections
+            ]
+            mean_busbar_index = sum(busbar_indices) / len(busbar_indices)
+            selector_symbol_bounds = _symbol_bounds(
+                libraries,
+                template["selector"]["symbol"],
+            )
+            selector_spacing = (
+                selector_symbol_bounds[2]
+                - selector_symbol_bounds[0]
+                + 2.0 * clearance_by_level[level["id"]]
+            )
+            connection_offsets = [
+                (index - (len(target_points) - 1) / 2.0) * selector_spacing
+                for index in range(len(target_points))
+            ]
+            target_points = [
+                (point[0] + connection_offsets[index], point[1])
+                for index, point in enumerate(target_points)
+            ]
             anchor = (
-                sum(point[0] for point in target_points) / len(target_points),
+                target_points[0][0] - connection_offsets[0],
                 sum(point[1] for point in target_points) / len(target_points),
             )
             local_points = tuple(
-                _inverse((point[0] - anchor[0], point[1] - anchor[1]), angle)
-                for point in target_points
+                _inverse(
+                    (
+                        connection_offsets[index],
+                        (
+                            mean_busbar_index - busbar_indices[index]
+                        )
+                        * busbar_spacing_by_level[level["id"]],
+                    ),
+                    angle,
+                )
+                for index, _point in enumerate(target_points)
             )
             set_name, _ = _template_for(model, level, item, set_cache)
-            geometry = build_template_geometry(
-                set_name,
-                template,
-                libraries,
-                profile=profile,
-                preview_annotations=False,
-                connection_points=local_points,
-                selector_join_y=(
-                    min(
-                        point[1]
-                        for (level_id, _busbar_id, _section_id), point
-                        in points_by_section.items()
-                        if level_id == level["id"]
-                    )
-                    - anchor[1]
-                    - clearance_by_level[level["id"]]
+            geometry = _set_geometry_text_style(
+                build_template_geometry(
+                    set_name,
+                    template,
+                    libraries,
+                    profile=profile,
+                    preview_annotations=False,
+                    connection_points=local_points,
+                    selector_join_y=(
+                        min(
+                            point[1]
+                            for (level_id, _busbar_id, _section_id), point
+                            in points_by_section.items()
+                            if level_id == level["id"]
+                        )
+                        - anchor[1]
+                        - clearance_by_level[level["id"]]
+                    ),
                 ),
+                text_height_model_mm,
+                label_max_chars,
             )
             if item.get("type") in {
                 "line",
@@ -2730,7 +3638,7 @@ def build_layout(
             )
         if is_bay and item["type"] == "bus_coupler":
             device_entities = list(geometry.document.modelspace().query("INSERT"))
-            text_entities = list(geometry.document.modelspace().query("TEXT"))
+            text_entities = _text_entities(geometry.document.modelspace())
             search_step = max(
                 clearance_by_level[level["id"]],
                 breaker_height_by_level[level["id"]] * 0.25,
@@ -2860,6 +3768,82 @@ def build_layout(
         if mode == "selector_bank":
             geometry, _, _ = bay_geometry[item_id]
 
+        selector_route_segments_by_port: dict[int, list[tuple[Point, Point]]] = {}
+        if mode == "selector_bank":
+            planned_wires = []
+            reserved_lane_y = selector_route_tracks_by_level.setdefault(
+                level["id"], []
+            )
+            track_spacing = max(
+                2.0 * clearance_by_level[level["id"]],
+                breaker_height_by_level[level["id"]] * 0.5,
+            )
+            blocked_boxes = [
+                bound["bounds"] for bound in device_bounds
+            ] + [bound["bounds"] for bound in text_bounds]
+            local_space = geometry.document.modelspace()
+            blocked_boxes.extend(
+                _world_bounds(_entity_bounds(entity), insert, angle)
+                for entity in list(local_space.query("INSERT"))
+                + _text_entities(local_space)
+            )
+            current_internal_wires = [
+                {
+                    "net_id": f"internal:{item_id}",
+                    "start": list(_world(start, insert, angle)),
+                    "end": list(_world(end, insert, angle)),
+                    "owner": item_id,
+                }
+                for start, end in _source_segments(geometry)
+            ]
+            for port_index, (port, target) in enumerate(
+                zip(
+                    (
+                        _world(point, insert, angle)
+                        for point in geometry.connection_ports
+                    ),
+                    target_points,
+                    strict=False,
+                )
+            ):
+                if _close_point(port, target):
+                    selector_route_segments_by_port[port_index] = []
+                    continue
+                lane_offset, lane_direction, segments = _choose_selector_route(
+                    port,
+                    target,
+                    direction=-1.0 if angle == 180.0 else 1.0,
+                    track_spacing=track_spacing,
+                    blocked_boxes=blocked_boxes,
+                    existing_wires=wires + current_internal_wires,
+                    reserved_segments=planned_wires,
+                    reserved_lane_y=reserved_lane_y,
+                    field_path=(
+                        f"$.voltage_levels[{level['id']}].{item_id}."
+                        f"bus_connections[{port_index}]"
+                    ),
+                )
+                selector_route_segments_by_port[port_index] = segments
+                if math.isclose(port[1], target[1], abs_tol=_EPSILON):
+                    reserved_lane_y.append(
+                        target[1] + lane_direction * lane_offset
+                    )
+                planned_wires.extend(segments)
+        elif entity_kind == "section_link":
+            planned_wires = [
+                segment
+                for port, target in zip(
+                    (
+                        _world(point, insert, angle)
+                        for point in geometry.connection_ports
+                    ),
+                    target_points,
+                    strict=False,
+                )
+                for segment in _planned_route_segments(port, target)
+            ]
+        else:
+            planned_wires = []
         _position_template_labels(
             geometry,
             insert,
@@ -2868,6 +3852,7 @@ def build_layout(
             existing_devices=device_bounds,
             existing_texts=text_bounds,
             existing_wires=wires,
+            planned_wires=planned_wires,
             field_path=f"$.voltage_levels[{level['id']}].{item_id}",
         )
         block_name = f"LAYOUT_ITEM_{serial:04d}"
@@ -2910,13 +3895,13 @@ def build_layout(
                     "connection_points": list(device["connection_points"].values()),
                 }
             )
-        for text in geometry.document.modelspace().query("TEXT"):
+        for text in _text_entities(geometry.document.modelspace()):
             text_bounds.append(
                 {
                     "owner": item_id,
-                    "text": text.dxf.text,
+                    "text": _text_content(text),
                     "bounds": _world_bounds(_entity_bounds(text), insert, angle),
-                    "height_mm": float(text.dxf.height),
+                    "height_mm": _text_height(text),
                 }
             )
         for marker in geometry.document.modelspace().query("POINT[layer=='SLD_EXTERNAL']"):
@@ -2939,18 +3924,29 @@ def build_layout(
                 "position": [round(insert[0], 6), round(insert[1], 6)],
                 "rotation": angle,
                 "status": status,
+                "wire_length_class": (
+                    _bay_wire_length_class(level, item, template)
+                    if is_bay
+                    else None
+                ),
                 "devices": device_records,
                 "expected_device_count": len(device_records),
             }
         )
+        placement_transform_by_id[item_id] = (
+            (float(insert[0]), float(insert[1])),
+            float(angle),
+        )
         label_text = item.get("name") or item_id
-        layout_label = space.add_text(
+        layout_label = _add_wrapped_text(
+            space,
             label_text,
-            dxfattribs={
+            {
                 "layer": "SLD_TEXT",
-                "height": 6.0,
+                "height": text_height_model_mm,
                 "insert": (0.0, 0.0),
             },
+            max_chars=label_max_chars,
         )
         raw_label_bounds = _entity_bounds(layout_label)
         owner_devices = [
@@ -2996,6 +3992,7 @@ def build_layout(
         layout_label.dxf.insert = (label_x, label_y)
         label_record = {
             "text": label_text,
+            "lines": _wrap_label_lines(label_text, label_max_chars),
             "position": [round(label_x, 6), round(label_y, 6)],
             "layer": "SLD_TEXT",
             "owner": item_id,
@@ -3004,9 +4001,9 @@ def build_layout(
         label_bounds = _entity_bounds(layout_label)
         text_record = {
             "owner": item_id,
-            "text": label_text,
+            "text": _text_content(layout_label),
             "bounds": list(label_bounds),
-            "height_mm": float(layout_label.dxf.height),
+            "height_mm": _text_height(layout_label),
             "clearance_mm": clearance_by_level[level["id"]],
         }
         text_bounds.append(text_record)
@@ -3064,11 +4061,28 @@ def build_layout(
                     )
                 device_point = tuple(device["connection_points"][terminal])
             if mode == "selector_bank":
-                if not _close_point(port, target):
-                    raise LayoutError(
-                        f"$.voltage_levels[{level['id']}].{item_id}.bus_connections"
-                        f"[{port_index}]: selector input does not match its bus-section "
-                        "coordinate"
+                route_segments = selector_route_segments_by_port.get(
+                    port_index, []
+                )
+                if route_segments:
+                    route_points = [route_segments[0][0]] + [
+                        segment[1] for segment in route_segments
+                    ]
+                    _route_waypoints(
+                        doc,
+                        route_points,
+                        net_id=(
+                            f"bus:{level['id']}:"
+                            f"{raw_connections[port_index]['busbar_id']}:"
+                            f"{raw_connections[port_index]['section_id']}"
+                        ),
+                        wires=wires,
+                        owner=item_id,
+                        linetype=(
+                            "SLD_DASHED"
+                            if status in {"spare", "future"}
+                            else "BYLAYER"
+                        ),
                     )
             elif entity_kind == "section_link":
                 _route(
@@ -3240,17 +4254,13 @@ def build_layout(
     for transformer_index, transformer in enumerate(model.get("transformers", [])):
         hv_bay, hv_level = bay_items[transformer["hv"]["bay_id"]]
         lv_bay, _lv_level = bay_items[transformer["lv"]["bay_id"]]
-        hv_placement = next(item for item in placements if item["id"] == hv_bay["id"])
-        lv_placement = next(item for item in placements if item["id"] == lv_bay["id"])
         hv_remote = _world(
             bay_geometry[hv_bay["id"]][0].remote_port,
-            tuple(hv_placement["position"]),
-            hv_placement["rotation"],
+            *placement_transform_by_id[hv_bay["id"]],
         )
         lv_remote = _world(
             bay_geometry[lv_bay["id"]][0].remote_port,
-            tuple(lv_placement["position"]),
-            lv_placement["rotation"],
+            *placement_transform_by_id[lv_bay["id"]],
         )
         template_set_name = hv_level.get("template_set") or model.get("template_set")
         if not template_set_name:
@@ -3478,11 +4488,13 @@ def build_layout(
                             ]
                         )
             selected_path = None
+            routing_obstacles: set[str] = set()
             for candidate_path in candidate_paths:
                 points = [
-                    point
+                    (round(float(point[0]), 6), round(float(point[1]), 6))
                     for index, point in enumerate(candidate_path)
-                    if index == 0 or not _close_point(point, candidate_path[index - 1])
+                    if index == 0
+                    or not _close_point(point, candidate_path[index - 1])
                 ]
                 candidate_wires = [
                     {
@@ -3494,24 +4506,53 @@ def build_layout(
                     }
                     for start, end in zip(points, points[1:])
                 ]
-                if not candidate_wires or _candidate_collinear_overlap(
+                if not candidate_wires:
+                    continue
+                overlap = _find_collinear_wire_overlap(
                     wires, candidate_wires
-                ):
+                )
+                if overlap is not None:
+                    candidate_wire, overlapping_wire = overlap
+                    routing_obstacles.add(
+                        f"wire {overlapping_wire.get('net_id')} "
+                        f"owned by {overlapping_wire.get('owner')}: "
+                        f"{overlapping_wire['start']}->{overlapping_wire['end']} "
+                        f"overlaps candidate "
+                        f"{candidate_wire['start']}->{candidate_wire['end']}"
+                    )
                     continue
                 blocked = False
                 for candidate in candidate_wires:
                     start, end = tuple(candidate["start"]), tuple(candidate["end"])
-                    if any(
-                        bound["owner"] != transformer["id"]
-                        and _line_crosses_box(start, end, bound["bounds"])
-                        for bound in device_bounds
-                    ):
+                    crossed_device = next(
+                        (
+                            bound
+                            for bound in device_bounds
+                            if bound["owner"] != transformer["id"]
+                            and _line_crosses_box(start, end, bound["bounds"])
+                        ),
+                        None,
+                    )
+                    if crossed_device is not None:
+                        routing_obstacles.add(
+                            f"device {crossed_device['owner']} "
+                            f"({crossed_device.get('symbol', 'unknown')})"
+                        )
                         blocked = True
                         break
-                    if any(
-                        _line_crosses_box(start, end, bound["bounds"])
-                        for bound in text_bounds
-                    ):
+                    crossed_text = next(
+                        (
+                            bound
+                            for bound in text_bounds
+                            if _line_crosses_box(start, end, bound["bounds"])
+                        ),
+                        None,
+                    )
+                    if crossed_text is not None:
+                        routing_obstacles.add(
+                            f"text {crossed_text['text']!r} "
+                            f"owned by {crossed_text['owner']}"
+                        )
                         blocked = True
                         break
                     if any(
@@ -3534,11 +4575,22 @@ def build_layout(
                     selected_path = points
                     break
             if selected_path is None:
-                raise LayoutError(
+                message = (
                     f"$.transformers[{transformer_index - 1}].{side}: "
                     "cannot route to the transformer terminal without crossing "
                     "a device, label, or overlapping wire"
+                    + (
+                        f"; obstacles: {', '.join(sorted(routing_obstacles))}"
+                        if routing_obstacles
+                        else ""
+                    )
                 )
+                if routing_obstacles and all(
+                    obstacle.startswith("text ")
+                    for obstacle in routing_obstacles
+                ):
+                    raise _ScaleDependentLayoutError(message)
+                raise LayoutError(message)
             _route_waypoints(
                 doc,
                 selected_path,
@@ -3573,18 +4625,20 @@ def build_layout(
             ]
         )
         transformer_label_text = transformer.get("name") or transformer["id"]
-        transformer_label_height = 6.0
+        transformer_label_height = text_height_model_mm
         clearance = plan["clearance"]
         transformer_bounds = device_bounds[-1]["bounds"]
         label_x = transformer_bounds[2] + clearance
         label_y = y - transformer_label_height / 2.0
-        transformer_label = space.add_text(
+        transformer_label = _add_wrapped_text(
+            space,
             transformer_label_text,
-            dxfattribs={
+            {
                 "layer": "SLD_TEXT",
                 "height": transformer_label_height,
                 "insert": (label_x, label_y),
             },
+            max_chars=label_max_chars,
         )
         for _ in range(len(device_bounds) + len(text_bounds) + 1):
             label_bounds = _entity_bounds(transformer_label)
@@ -3645,6 +4699,9 @@ def build_layout(
         labels.append(
             {
                 "text": transformer_label_text,
+                "lines": _wrap_label_lines(
+                    transformer_label_text, label_max_chars
+                ),
                 "position": [round(label_x, 6), round(label_y, 6)],
                 "layer": "SLD_TEXT",
                 "owner": transformer["id"],
@@ -3653,9 +4710,9 @@ def build_layout(
         text_bounds.append(
             {
                 "owner": transformer["id"],
-                "text": transformer_label_text,
+                "text": _text_content(transformer_label),
                 "bounds": list(label_bounds),
-                "height_mm": transformer_label_height,
+                "height_mm": _text_height(transformer_label),
                 "clearance_mm": clearance,
             }
         )
@@ -3691,10 +4748,7 @@ def build_layout(
         for point in (wire["start"], wire["end"])
         for coordinate in (point[1],)
     ] + [bound["bounds"][3] for bound in device_bounds + text_bounds]
-    draft_height = max(
-        12.0,
-        max(breaker_height_by_level.values(), default=0.0) * 0.3,
-    )
+    draft_height = text_height_model_mm
     draft_insert = (
         min(current_geometry_x, default=0.0),
         max(current_geometry_top, default=global_top)
@@ -3721,7 +4775,7 @@ def build_layout(
             "owner": "station",
             "text": "DRAFT",
             "bounds": list(_entity_bounds(draft_text)),
-            "height_mm": float(draft_text.dxf.height),
+            "height_mm": _text_height(draft_text),
         }
     )
 
@@ -3730,6 +4784,12 @@ def build_layout(
         "schema_version": 1,
         "units": "mm",
         "station_name": model.get("name") or "DRAFT",
+        "scale": _format_scale(scale_denominator),
+        "scale_denominator": scale_denominator,
+        "scale_explicit": scale_explicit,
+        "text_height_paper_mm": round(float(text_height_paper_mm), 6),
+        "text_height_model_mm": round(text_height_model_mm, 6),
+        "label_max_chars": label_max_chars,
         "usable_area_mm": [
             round(float(usable_area_mm[0]), 6),
             round(float(usable_area_mm[1]), 6),
@@ -3768,6 +4828,7 @@ def build_layout(
                 ]
                 for (level_id, section_index) in bay_slot_pitches
             },
+            "column_width_contributors": column_width_contributors,
             "breaker_height_by_level_mm": {
                 level_id: round(height, 6)
                 for level_id, height in breaker_height_by_level.items()
@@ -3832,9 +4893,11 @@ def build_layout(
         for error in result.get("errors", [])
     ]
     report_warnings = []
-    if checks["quality_metrics"]["metrics"].get("paper_text_warning", False):
+    if checks["quality_metrics"]["metrics"].get(
+        "breaker_symbol_paper_warning", False
+    ):
         report_warnings.append(
-            "smallest text is below 2.0 mm at the selected standard paper scale"
+            "explicit scale prints a circuit-breaker symbol below 4.0 mm on paper"
         )
     report = {
         "schema_version": 1,
@@ -3862,18 +4925,84 @@ def build_layout(
     return layout_data, doc, report
 
 
+def build_layout(
+    model: dict[str, Any],
+    station_model_path: str | Path,
+    *,
+    usable_area_mm: tuple[float, float] = _DEFAULT_USABLE_AREA_MM,
+    scale: str = "auto",
+    text_height_paper_mm: float = _DEFAULT_TEXT_PAPER_HEIGHT_MM,
+    label_max_chars: int = _DEFAULT_LABEL_MAX_CHARS,
+) -> tuple[dict[str, Any], ezdxf.EzDxf, dict[str, Any]]:
+    """Build at the largest fitting standard scale, or at an explicit scale."""
+    if not isinstance(scale, str):
+        raise LayoutError("--scale: expected 'auto' or a standard 1:n scale")
+    explicit_denominator = _parse_scale(scale)
+    candidates = (
+        [explicit_denominator]
+        if explicit_denominator is not None
+        else list(_SUPPORTED_SCALE_DENOMINATORS)
+    )
+    last_result = None
+    first_sheet_fit_result = None
+    last_layout_error: LayoutError | None = None
+    for denominator in candidates:
+        try:
+            layout_data, doc, report = _build_layout_at_scale(
+                model,
+                station_model_path,
+                usable_area_mm=usable_area_mm,
+                scale_denominator=denominator,
+                text_height_paper_mm=text_height_paper_mm,
+                label_max_chars=label_max_chars,
+                scale_explicit=explicit_denominator is not None,
+            )
+        except _ScaleDependentLayoutError as exc:
+            if explicit_denominator is not None:
+                raise
+            last_layout_error = exc
+            continue
+        last_result = layout_data, doc, report
+        checks = report["checks"]
+        if explicit_denominator is not None:
+            return last_result
+        if (
+            first_sheet_fit_result is None
+            and checks.get("sheet_fit", {}).get("passed", False)
+        ):
+            first_sheet_fit_result = last_result
+        if all(result["passed"] for result in checks.values()):
+            return last_result
+    if last_result is None:
+        detail = f": {last_layout_error}" if last_layout_error else ""
+        raise LayoutError(
+            "sheet is too small for this station at every supported standard scale"
+            f"{detail}"
+        )
+    assert last_result is not None
+    return first_sheet_fit_result or last_result
+
+
 def generate_layout(
     station_model_path: str | Path,
     output_dir: str | Path,
     *,
     debug_draw: bool = False,
     usable_area_mm: tuple[float, float] = _DEFAULT_USABLE_AREA_MM,
+    scale: str = "auto",
+    text_height_paper_mm: float = _DEFAULT_TEXT_PAPER_HEIGHT_MM,
+    label_max_chars: int = _DEFAULT_LABEL_MAX_CHARS,
 ) -> tuple[Path, Path, Path]:
     """Write deterministic layout JSON, SVG, and validation report."""
     model_path = Path(station_model_path)
     model = load_station_model(model_path)
     layout_data, doc, report = build_layout(
-        model, model_path, usable_area_mm=usable_area_mm
+        model,
+        model_path,
+        usable_area_mm=usable_area_mm,
+        scale=scale,
+        text_height_paper_mm=text_height_paper_mm,
+        label_max_chars=label_max_chars,
     )
     if debug_draw:
         report["debug_draw"] = True
@@ -3922,6 +5051,23 @@ def main(argv: list[str] | None = None) -> int:
         default=_DEFAULT_USABLE_AREA_MM[1],
         help="usable sheet height in mm (default: 558)",
     )
+    parser.add_argument(
+        "--scale",
+        default="auto",
+        help="auto or a standard scale up to 1:10 (default: auto)",
+    )
+    parser.add_argument(
+        "--text-height-paper-mm",
+        type=float,
+        default=_DEFAULT_TEXT_PAPER_HEIGHT_MM,
+        help="text height on paper in mm (default: 2.5)",
+    )
+    parser.add_argument(
+        "--label-max-chars",
+        type=int,
+        default=_DEFAULT_LABEL_MAX_CHARS,
+        help="maximum characters per wrapped label line (default: 14)",
+    )
     args = parser.parse_args(argv)
     try:
         json_path, svg_path, report_path = generate_layout(
@@ -3929,6 +5075,9 @@ def main(argv: list[str] | None = None) -> int:
             args.out,
             debug_draw=args.debug_draw,
             usable_area_mm=(args.usable_width_mm, args.usable_height_mm),
+            scale=args.scale,
+            text_height_paper_mm=args.text_height_paper_mm,
+            label_max_chars=args.label_max_chars,
         )
     except (StationModelError, BayTemplateError, LayoutError, OSError, ezdxf.DXFError) as exc:
         print(f"Layout failed: {exc}", file=sys.stderr)

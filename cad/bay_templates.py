@@ -45,6 +45,10 @@ class BayTemplateError(ValueError):
     """Template, profile, or drawing-readiness error with a field path."""
 
 
+class _DeviceLabelPlacementError(BayTemplateError):
+    """A device label cannot fit around the current drawing geometry."""
+
+
 @dataclass(frozen=True)
 class ResolvedTemplate:
     template_set: str
@@ -690,7 +694,12 @@ def _line_crosses_bounds(
     raise BayTemplateError("Preview wire routing must remain orthogonal")
 
 
-def _position_device_labels(space: Any) -> None:
+def _position_device_labels(
+    space: Any,
+    *,
+    max_chars: int | None = None,
+    search_steps: int = 4,
+) -> None:
     """Place device labels after all symbols and wires are present."""
     inserts = {
         insert.dxf.handle: insert for insert in space.query("INSERT")
@@ -698,7 +707,7 @@ def _position_device_labels(space: Any) -> None:
     labels = list(space.query("TEXT[layer=='SLD_DEVICE_LABEL']"))
     fixed_texts = [
         text
-        for text in space.query("TEXT")
+        for text in list(space.query("TEXT")) + list(space.query("MTEXT"))
         if text.dxf.layer != "SLD_DEVICE_LABEL"
     ]
     wires = list(space.query("LINE[layer=='SLD_WIRES']"))
@@ -714,6 +723,75 @@ def _position_device_labels(space: Any) -> None:
             raise BayTemplateError(
                 f"Device label {label.dxf.text!r} has no associated block reference"
             )
+        if max_chars is not None:
+            words = str(label.dxf.text).split()
+            lines: list[str] = []
+            current = ""
+            for word in words:
+                while len(word) > max_chars:
+                    if current:
+                        lines.append(current)
+                        current = ""
+                    lines.append(word[:max_chars])
+                    word = word[max_chars:]
+                if not word:
+                    continue
+                candidate = f"{current} {word}".strip()
+                if current and len(candidate) > max_chars:
+                    lines.append(current)
+                    current = word
+                else:
+                    current = candidate
+            if current:
+                lines.append(current)
+            if len(lines) > 1:
+                height = float(label.dxf.height)
+                line_widths = []
+                for line in lines:
+                    measure = space.add_text(
+                        line,
+                        dxfattribs={
+                            "height": height,
+                            "insert": (0.0, 0.0),
+                        },
+                    )
+                    measure_bounds = _entity_bounds(measure)
+                    line_widths.append(measure_bounds[2] - measure_bounds[0])
+                    space.delete_entity(measure)
+                attribs = {
+                    "layer": label.dxf.layer,
+                    "height": height,
+                    "width": max(max(line_widths), height),
+                    "insert": tuple(label.dxf.insert)[:2],
+                    "attachment_point": 7,
+                }
+                if label.dxf.hasattr("style"):
+                    attribs["style"] = label.dxf.style
+                if label.dxf.hasattr("rotation"):
+                    attribs["rotation"] = label.dxf.rotation
+                wrapped = space.add_mtext(
+                    r"\P".join(lines),
+                    dxfattribs={
+                        "layer": attribs["layer"],
+                        "char_height": attribs["height"],
+                        "width": attribs["width"],
+                        "insert": attribs["insert"],
+                        "attachment_point": attribs["attachment_point"],
+                        **(
+                            {"style": attribs["style"]}
+                            if "style" in attribs
+                            else {}
+                        ),
+                        **(
+                            {"rotation": attribs["rotation"]}
+                            if "rotation" in attribs
+                            else {}
+                        ),
+                    },
+                )
+                wrapped.set_xdata(ROLE_LABEL_APPID, xdata)
+                space.delete_entity(label)
+                label = wrapped
         owner_handle = xdata[0].value
         owner_bounds = symbol_bounds[owner_handle]
         width_bounds = _entity_bounds(label)
@@ -721,7 +799,12 @@ def _position_device_labels(space: Any) -> None:
         label_height = width_bounds[3] - width_bounds[1]
         center_x = (owner_bounds[0] + owner_bounds[2]) / 2.0
         center_y = (owner_bounds[1] + owner_bounds[3]) / 2.0
-        offsets = (0.0, 12.0, -12.0, 24.0, -24.0, 36.0, -36.0, 48.0, -48.0)
+        offset_step = max(label_height, 12.0)
+        offsets = tuple(
+            offset
+            for index in range(search_steps + 1)
+            for offset in ((index * offset_step), (-index * offset_step))
+        )
         candidates = []
         for offset in offsets:
             candidates.extend(
@@ -762,7 +845,7 @@ def _position_device_labels(space: Any) -> None:
             placed = True
             break
         if not placed:
-            raise BayTemplateError(
+            raise _DeviceLabelPlacementError(
                 f"Could not place device label {label.dxf.text!r} without overlap"
             )
 

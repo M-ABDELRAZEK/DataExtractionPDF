@@ -11,7 +11,19 @@ records the geometry checks performed on every run. Example:
 
 ```powershell
 python -m cad.layout examples/station-multilevel.json --out output/layout
+python -m cad.layout examples/station-multilevel.json --out output/layout --scale auto
 ```
+
+`--scale` accepts `auto` (the default) or a standard `1:n` scale through 1:10.
+Auto selects the largest fitting scale, but never reduces beyond 1:10. If the
+drawing does not fit at 1:10, layout fails with
+`sheet is too small for this station`; explicit scales beyond 1:10 are rejected.
+`--text-height-paper-mm` sets paper text height (default 2.5 mm; minimum 2.0 mm),
+and `--label-max-chars` sets the wrap width (default 14). Auto fails with
+`sheet is too small for this station` if no supported scale fits. Explicit
+scales may use a larger reduction. The breaker size is reported, with a warning
+below 4 mm; text below 2 mm remains a hard failure. Symbols remain at full model
+size.
 
 The output directory contains:
 
@@ -62,16 +74,22 @@ the command exits nonzero and includes the report path and failed checks.
   both the channel and its departure are clear of devices and labels.
 - Bus couplers and section links occupy the busbar zone. A second section link
   assigned to the same adjacent-section gap is rejected. Their labels reserve
-  space outside the link geometry. Couplers are placed clear of existing
-  symbols, labels, and conductors; each bus connection gets its own clear
-  orthogonal route track.
+  space outside the link geometry. Selector-bank feeder conductors are routed
+  before couplers are placed, so coupler labels reserve clearance from those
+  conductors as well as existing symbols and labels. Each bus connection gets
+  its own clear orthogonal route track.
 - Wires are orthogonal. Crossings without a junction remain separate;
   connection dots are emitted only for declared bus connections and template
   tap points. Collinear overlapping wires are rejected.
 - Spare and future bays keep their model-derived slots and use dashed device
   geometry and wires. TBD template details remain on the `SLD_TBD` layer.
 - Labels use `name`, falling back to the model `id`. Every layout is marked
-  `DRAFT`.
+  `DRAFT`. Text heights are in paper millimetres and become model height by
+  multiplying by the selected scale denominator. Label wrapping is applied
+  before spacing is calculated, so a long model ID does not force an
+  unnecessarily wide bay column. `positions.column_width_contributors` records
+  the limiting symbol, selector branch, transformer track, coupler, or label
+  for each section column.
 
 The layout engine consumes the existing template sets and shared
 `cad.template_geometry` builder. Template previews and station layouts
@@ -102,19 +120,47 @@ belong in the Python layout code.
   segments.
 - Quality checks enforce no more than two bends per transformer connection,
   zero bends when paired HV/LV bays occupy the same section column, and a
-  footprint-envelope empty-space ratio of at most 0.85. Each bay's total
-  owned wire length is capped at 100 breaker heights. This generous ceiling
-  accommodates selector banks and connections across misaligned busbar
-  sections, while rejecting long accidental detours; it is a layout sanity
-  bound, not an electrical design limit. The checks also enforce the
+  footprint-envelope empty-space ratio of at most 0.85. The report provides
+  per-bay wire-length median, p90, and maximum in breaker-height units (`H`),
+  both overall and by routing class. The ordinary-bay cap is 55H, based on the
+  supplied 47H real-model measurement plus about 15% margin. With paper-sized
+  2.5 mm text and geometry-driven spacing, the dense synthetic and read-only
+  model currently measure 52.92H at maximum, still below that cap.
+  Adjacent `misaligned_selector_bank` bays have a 205H cap; the transformer-
+  rich synthetic seed 1 measured 176.90H, so this allows about 16% margin.
+  `non_adjacent_selector_bank` bays (connections span at least one intervening
+  section) have a separate 330H cap. The transformer-rich synthetic seed 11
+  measured 285.86H, giving about 15% margin. Moving these bays toward the
+  midpoint of their taps caused device/text overlaps in seeds 1 and 11, so
+  their original section anchoring is retained; no connection or column order
+  is changed to shorten the route.
+  Across 200 fixed-seed attempts, 195 layouts completed; among 877 measured
+  bay routes the overall median was 13.93H, p90 52.92H, and maximum 145.28H.
+  The ordinary class (848 routes) had median 13.93H, p90 and maximum 52.92H.
+  The 29 section-misaligned routes had median 113.28H, p90 133.28H, and
+  maximum 145.28H; a separate adjacent-section regression measured 148.67H.
+  At 1:10, the dense synthetic and read-only model had eight ordinary bays
+  above 50H: four overhead-line bays (52.92H), two transformer-HV bays
+  (52.55H), and two cable-line bays (50.47H). In the 200-seed corpus, all
+  ordinary bays above 50H were overhead/cable lines; the misaligned cases are
+  longer because their two selector branches must preserve connections to
+  different section indices. Wire length includes the template conductor and
+  the routed bus/transformer connection, so these measurements are layout
+  geometry, not electrical cable lengths.
+  These are geometric sanity limits, not electrical design limits. A
+  deliberate detour beyond the applicable cap fails the quality check. The
+  same corpus had 5 field-specific unsupported selector routes, which are
+  reported rather than drawn incorrectly. The checks also enforce the
   ±30% spacing bands unless the report documents a larger geometry-fit
   requirement.
-- The report includes drawing bounds, the fit factor into a usable sheet area,
-  the nearest standard scale that fits, and the smallest text's resulting
-  paper height. Defaults are 654 × 558 mm; override them with
-  `--usable-width-mm` and `--usable-height-mm`. A warning is emitted when the
-  smallest text would be below 2.0 mm on paper. Geometry remains at full size
-  in millimetres; applying the paper scale is deferred to the DXF writer.
+- The report includes drawing bounds, selected scale, text and breaker symbol
+heights on paper, drawing dimensions on paper, and longest-label text before
+and after wrapping. Defaults are 654 × 558 mm;
+  override them with `--usable-width-mm` and `--usable-height-mm`. If no scale
+  fits, the layout fails and identifies up to three largest width contributors
+  (or all columns when fewer than three exist), including their
+  width-driving elements. Geometry and symbols remain at full size in
+  millimetres; applying the paper scale is deferred to the DXF writer.
 
 For wire/device checks, routed segments are tested against every device, even
 when the route belongs to the same bay. A declared connection may reach a
