@@ -90,6 +90,13 @@ the command exits nonzero and includes the report path and failed checks.
   unnecessarily wide bay column. `positions.column_width_contributors` records
   the limiting symbol, selector branch, transformer track, coupler, or label
   for each section column.
+  `positions.column_width_breakdown_mm` and the matching report metric give the
+  total section-column width, bay count per voltage level, actual bay-slot pitch,
+  and the largest single-bay horizontal envelope for symbols, selector-branch
+  wires, device-role labels, and bay labels. Transformer-track width is the
+  additional slot pitch required to preserve paired transformer alignment.
+  Component envelopes are non-additive: they can occupy the same horizontal
+  space, so they are not presented as a stacked sum of the column width.
 
 The layout engine consumes the existing template sets and shared
 `cad.template_geometry` builder. Template previews and station layouts

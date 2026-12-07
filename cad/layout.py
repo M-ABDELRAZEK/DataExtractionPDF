@@ -699,6 +699,13 @@ def _entity_bounds(entity: Any) -> tuple[float, float, float, float]:
     )
 
 
+def _horizontal_envelope(entities: list[Any]) -> float:
+    if not entities:
+        return 0.0
+    extents = bbox.extents(entities)
+    return float(extents.extmax.x - extents.extmin.x)
+
+
 def _geometry_bounds(geometry: TemplateGeometry) -> tuple[float, float, float, float]:
     entities = list(geometry.document.modelspace())
     if not entities:
@@ -2099,6 +2106,9 @@ def _quality_metrics(
         "scale_denominator": scale_denominator,
         "scale_factor": round(scale_factor, 9),
         "sheet_fits": sheet_fits,
+        "section_column_width_breakdown_mm": layout_data.get(
+            "positions", {}
+        ).get("column_width_breakdown_mm", {}),
         "sheet_area_fill_ratio": round(
             drawing_size_on_paper[0]
             * drawing_size_on_paper[1]
@@ -2538,6 +2548,7 @@ def _build_layout_at_scale(
     bay_slot_widths: dict[tuple[str, int], float] = {}
     bay_slot_sources: dict[tuple[str, int], dict[str, str]] = {}
     transformer_track_required_by_anchor: dict[tuple[str, int], bool] = {}
+    transformer_track_extra_by_anchor: dict[tuple[str, int], float] = {}
     bay_slot_offsets: dict[str, float] = {}
     bay_pitch_records: dict[tuple[str, int], dict[str, Any]] = {}
     bay_groups_by_anchor: dict[tuple[str, int], list[dict[str, Any]]] = {}
@@ -2558,6 +2569,32 @@ def _build_layout_at_scale(
         for _, level in levels
         for bay in level["bays"]
     }
+    bay_width_components = {}
+    for _, level in levels:
+        for bay in level["bays"]:
+            geometry = bay_geometry[bay["id"]][0]
+            bay_space = geometry.document.modelspace()
+            bay_width_components[bay["id"]] = {
+                "symbols": _horizontal_envelope(
+                    list(bay_space.query("INSERT"))
+                ),
+                "selector_branches": (
+                    _horizontal_envelope(
+                        list(bay_space.query("LINE[layer=='SLD_WIRES']"))
+                    )
+                    if templates[bay["id"]].get("connection_mode")
+                    == "selector_bank"
+                    else 0.0
+                ),
+                "device_role_labels": _horizontal_envelope(
+                    [
+                        text
+                        for text in _text_entities(bay_space)
+                        if text.dxf.layer == "SLD_DEVICE_LABEL"
+                    ]
+                ),
+                "bay_labels": bay_label_widths[bay["id"]],
+            }
     bay_anchor: dict[str, tuple[str, int]] = {}
     for _, level in levels:
         section_index_by_id = {
@@ -2685,6 +2722,7 @@ def _build_layout_at_scale(
         bay_slot_widths.clear()
         bay_slot_sources.clear()
         transformer_track_required_by_anchor.clear()
+        transformer_track_extra_by_anchor.clear()
         bay_slot_offsets.clear()
         bay_pitch_records.clear()
         bay_order_changes.clear()
@@ -2978,6 +3016,9 @@ def _build_layout_at_scale(
             local_fit_required = bay_pitch_records[anchor]["fit_required_mm"]
             transformer_track_required_by_anchor[anchor] = (
                 paired_fit_required[anchor] > local_fit_required + _EPSILON
+            )
+            transformer_track_extra_by_anchor[anchor] = max(
+                0.0, paired_fit_required[anchor] - local_fit_required
             )
             bay_pitch_records[anchor]["fit_required_mm"] = max(
                 local_fit_required, paired_fit_required[anchor]
@@ -3302,6 +3343,72 @@ def _build_layout_at_scale(
 
     update_bay_slots()
     widths, column_width_contributors = section_widths()
+    column_width_breakdown_mm = {}
+    for section_index, column_width in enumerate(widths):
+        anchors = [
+            anchor
+            for anchor in bay_groups_by_anchor
+            if anchor[1] == section_index
+        ]
+        column_bays = [
+            bay
+            for anchor in anchors
+            for bay in bay_groups_by_anchor[anchor]
+        ]
+        component_maxima = {}
+        component_owners = {}
+        for component in (
+            "symbols",
+            "selector_branches",
+            "device_role_labels",
+            "bay_labels",
+        ):
+            owner, value = max(
+                (
+                    (bay["id"], bay_width_components[bay["id"]][component])
+                    for bay in column_bays
+                ),
+                key=lambda item: item[1],
+                default=("", 0.0),
+            )
+            component_maxima[component] = round(value, 6)
+            component_owners[component] = owner or None
+        transformer_track_width = max(
+            (transformer_track_extra_by_anchor.get(anchor, 0.0) for anchor in anchors),
+            default=0.0,
+        )
+        component_maxima["transformer_track"] = round(
+            transformer_track_width, 6
+        )
+        component_owners["transformer_track"] = (
+            [
+                level_id
+                for level_id, section_index_for_level in anchors
+                if transformer_track_extra_by_anchor.get(
+                    (level_id, section_index_for_level), 0.0
+                )
+                == transformer_track_width
+                and transformer_track_width > 0.0
+            ]
+            or None
+        )
+        column_width_breakdown_mm[f"section-index-{section_index + 1}"] = {
+            "column_width_mm": round(column_width, 6),
+            "bay_count": len(column_bays),
+            "bay_count_by_level": {
+                level_id: len(bay_groups_by_anchor[(level_id, section_index)])
+                for level_id, section_index_for_level in anchors
+                if (level_id, section_index_for_level) in bay_groups_by_anchor
+            },
+            "bay_slot_pitch_mm_by_level": {
+                level_id: round(bay_slot_pitches[(level_id, section_index)], 6)
+                for level_id, section_index_for_level in anchors
+                if (level_id, section_index_for_level) in bay_slot_pitches
+            },
+            "max_single_bay_component_envelope_mm": component_maxima,
+            "component_owners": component_owners,
+            "component_widths_are_non_additive": True,
+        }
     x_positions = section_positions(widths)
     transformers_by_gap: list[list[tuple[dict[str, Any], float]]] = [
         [] for _ in range(max(0, len(levels) - 1))
@@ -4829,6 +4936,7 @@ def _build_layout_at_scale(
                 for (level_id, section_index) in bay_slot_pitches
             },
             "column_width_contributors": column_width_contributors,
+            "column_width_breakdown_mm": column_width_breakdown_mm,
             "breaker_height_by_level_mm": {
                 level_id: round(height, 6)
                 for level_id, height in breaker_height_by_level.items()

@@ -929,6 +929,34 @@ def test_bay_slot_spacing_comes_from_template_bounds_not_a_fixed_pitch(
     }
 
 
+def test_report_breaks_section_width_into_measured_component_envelopes(tmp_path):
+    model = _single_outgoing_model(bay_count=3)
+    model_path = _write_station(tmp_path, model)
+
+    layout, _, report = _build(model, model_path)
+
+    key = "section-index-1"
+    breakdown = layout["positions"]["column_width_breakdown_mm"][key]
+    assert breakdown["bay_count"] == 3
+    assert breakdown["bay_count_by_level"] == {"vl-x": 3}
+    assert breakdown["column_width_mm"] > 0
+    assert breakdown["bay_slot_pitch_mm_by_level"]["vl-x"] > 0
+    assert breakdown["component_widths_are_non_additive"] is True
+    assert set(breakdown["max_single_bay_component_envelope_mm"]) == {
+        "symbols",
+        "selector_branches",
+        "device_role_labels",
+        "bay_labels",
+        "transformer_track",
+    }
+    assert (
+        report["quality_metrics"]["section_column_width_breakdown_mm"][key]
+        == breakdown
+    )
+    assert breakdown["max_single_bay_component_envelope_mm"]["symbols"] > 0
+    assert breakdown["max_single_bay_component_envelope_mm"]["bay_labels"] > 0
+
+
 def test_report_records_longest_label_before_and_after_wrapping(tmp_path):
     model = _single_outgoing_model()
     model["voltage_levels"][0]["bays"][0]["name"] = "station-service-bay-001"
