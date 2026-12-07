@@ -33,11 +33,21 @@ the command exits nonzero and includes the report path and failed checks.
   their model order; sections are placed left to right in their declared order
   and aligned across busbars where possible.
 - Bays stay in model order within their anchored section. The current layout
-  does not reorder bays; the report records this as unchanged.
+  preserves model order except where paired transformer alignment requires a
+  different slot order; any such reordering and its reason are reported.
 - Bay slot spacing is computed from the actual generated template extents plus
-  drawing clearance; the chosen spacing is recorded in
-  `positions.bay_slot_spacing_mm`. Section widths reserve enough room for those
-  slots rather than assuming a fixed bay pitch.
+  drawing clearance. The target bay pitch is 8 breaker heights, with a ±30%
+  band. Double-busbar spacing targets 1.3 breaker heights, bay height targets
+  25 breaker heights, and the voltage-level gap targets 55 breaker heights.
+  Each target is derived from the real breaker symbol bounds. A target is
+  increased only when device, label, connection, or routing bounds require it;
+  actual spacing, fit-required spacing, and growth are recorded in
+  `positions.bay_slot_spacing`, `positions.busbar_spacing`, and
+  `positions.bay_height_spacing` and `positions.level_gap_spacing`. Bay height
+  measures from a declared bus connection to the remote end of the bay
+  conductor. Section widths reserve the full occupied extent around the
+  section center, including when transformer alignment makes a bay group
+  asymmetric.
 - Each bay uses only its declared `bus_connections`. Selector-bank templates
   create one selector for each declared connection. Bays connected to
   differently indexed sections on different busbars retain those connections;
@@ -83,13 +93,28 @@ belong in the Python layout code.
   device/text overlaps, wire/device overlaps, or wire/text overlaps.
 - The report includes total wire length, bends for each HV/LV transformer
   connection, maximum horizontal transformer-to-bay offset, empty-space ratio,
-  and unique orthogonal wire crossings. Length is the sum of segment lengths;
-  empty space is one minus the union area of device and text bounding boxes
-  divided by the full drawing-bounds area; crossings count intersections in
-  the interiors of perpendicular wire segments.
-- Quality checks require finite, non-negative wire length and transformer
-  offsets, an empty-space ratio in `[0, 1]`, non-negative crossing counts, and
-  no more than three bends on any transformer connection route.
+  and unique orthogonal wire crossings. Length is the sum of segment lengths.
+  The enforced footprint-envelope empty-space ratio is one minus the union
+  area of each device/bay's complete footprint (symbols, labels, and owned
+  wires) divided by the full drawing-bounds area. A separate
+  `symbol_text_empty_space_ratio` reports the symbol-and-text-only diagnostic.
+  Crossings count intersections in the interiors of perpendicular wire
+  segments.
+- Quality checks enforce no more than two bends per transformer connection,
+  zero bends when paired HV/LV bays occupy the same section column, and a
+  footprint-envelope empty-space ratio of at most 0.85. Each bay's total
+  owned wire length is capped at 100 breaker heights. This generous ceiling
+  accommodates selector banks and connections across misaligned busbar
+  sections, while rejecting long accidental detours; it is a layout sanity
+  bound, not an electrical design limit. The checks also enforce the
+  ±30% spacing bands unless the report documents a larger geometry-fit
+  requirement.
+- The report includes drawing bounds, the fit factor into a usable sheet area,
+  the nearest standard scale that fits, and the smallest text's resulting
+  paper height. Defaults are 654 × 558 mm; override them with
+  `--usable-width-mm` and `--usable-height-mm`. A warning is emitted when the
+  smallest text would be below 2.0 mm on paper. Geometry remains at full size
+  in millimetres; applying the paper scale is deferred to the DXF writer.
 
 For wire/device checks, routed segments are tested against every device, even
 when the route belongs to the same bay. A declared connection may reach a
@@ -119,8 +144,10 @@ mesh, and transfer-bus must not be approximated; model validation or template
 resolution will fail rather than inventing connections.
 
 Transformer routing also covers two, three, and four transformers, reversed
-bay order, shared sections, and 200 fixed-seed synthetic stations in
-`tests/test_layout.py`.
+bay order, shared sections, the dense double-busbar regression topology with
+one, two, and three couplers, and 200 fixed-seed synthetic stations in
+`tests/test_layout.py`. Every corpus model must pass geometry and the same
+quality limits; unsupported geometry must report a field-specific error.
 
 Template sets are DRAFT engineering data, not approved defaults. The drawing
 stage does not determine bay-to-section assignments, section-link types,

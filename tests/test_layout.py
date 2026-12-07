@@ -544,7 +544,7 @@ def test_reported_two_level_two_transformer_topology_is_clear(tmp_path):
     _assert_devices_exist(layout, doc, expected_bays=4)
 
 
-def test_quality_metrics_are_present_and_match_layout_geometry(tmp_path):
+def test_quality_metrics_are_present_and_enforce_the_required_limits(tmp_path):
     model = _transformer_station()
     model_path = _write_station(tmp_path, model)
     layout, _, report = _build(model, model_path)
@@ -573,7 +573,7 @@ def test_quality_metrics_are_present_and_match_layout_geometry(tmp_path):
         for transformer in layout["transformers"]
         for side in ("hv", "lv")
     }
-    assert set(metrics["transformer_connection_bends"].values()) == {3}
+    assert set(metrics["transformer_connection_bends"].values()) == {0}
     assert metrics["max_transformer_bay_horizontal_offset_mm"] == pytest.approx(
         max(expected_offsets)
     )
@@ -590,29 +590,41 @@ def test_quality_metrics_are_present_and_match_layout_geometry(tmp_path):
     drawing_area = (max(points[0::2]) - min(points[0::2])) * (
         max(points[1::2]) - min(points[1::2])
     )
-    assert metrics["empty_space_ratio"] == pytest.approx(
+    assert metrics["symbol_text_empty_space_ratio"] == pytest.approx(
         1.0 - _union_area(boxes) / drawing_area
     )
     assert metrics["wire_crossings"] == _interior_wire_crossings(layout["wires"])
     assert report["checks"]["quality_metrics"]["passed"]
+    assert metrics["empty_space_ratio"] <= 0.85
+    assert max(metrics["transformer_connection_bends"].values(), default=0) <= 2
+    for bay_id, length in metrics["per_bay_wire_length_mm"].items():
+        placement = next(
+            item for item in layout["device_placements"] if item["id"] == bay_id
+        )
+        breaker_height = layout["positions"]["breaker_height_by_level_mm"][
+            placement["voltage_level_id"]
+        ]
+        assert length <= 100 * breaker_height
 
 
 def test_bay_slot_spacing_comes_from_template_bounds_not_a_fixed_pitch(
-    tmp_path, monkeypatch
+    tmp_path
 ):
-    import cad.layout as layout_module
-
     model = _single_outgoing_model(bay_count=3)
-    model_path = _write_station(tmp_path, model)
-    first, _, _ = _build(model, model_path)
-    original_spacing = first["positions"]["bay_slot_spacing_mm"]["vl-x:section-index-1"]
-    monkeypatch.setattr(layout_module, "_BAY_SLOT_MM", 9999.0)
-    second, _, _ = _build(model, model_path)
+    model_path = _write_station(tmp_path / "short-labels", model)
+    short_layout, _, _ = _build(model, model_path)
 
-    assert second["positions"]["bay_slot_spacing_mm"]["vl-x:section-index-1"] == (
-        original_spacing
+    long_model = copy.deepcopy(model)
+    for bay in long_model["voltage_levels"][0]["bays"]:
+        bay["name"] = f"{bay['id']} with an intentionally long label"
+    long_path = _write_station(tmp_path / "long-labels", long_model)
+    long_layout, _, _ = _build(long_model, long_path)
+
+    key = "vl-x:section-index-1"
+    assert (
+        long_layout["positions"]["bay_slot_spacing_mm"][key]
+        > short_layout["positions"]["bay_slot_spacing_mm"][key]
     )
-    assert original_spacing < 9999.0
 
 
 def test_svg_page_uses_drawing_bounds_not_a4(tmp_path):
@@ -624,6 +636,25 @@ def test_svg_page_uses_drawing_bounds_not_a4(tmp_path):
 
     assert width > 297.0
     assert height > 210.0
+
+
+def test_usable_area_parameter_controls_paper_fit_metrics(tmp_path):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+    _, _, report = build_layout(model, model_path, usable_area_mm=(300.0, 200.0))
+    metrics = report["quality_metrics"]
+
+    assert metrics["usable_area_mm"] == [300.0, 200.0]
+    assert metrics["fit_scale_factor"] == pytest.approx(
+        min(
+            300.0 / metrics["drawing_width_mm"],
+            200.0 / metrics["drawing_height_mm"],
+        )
+    )
+    assert metrics["nearest_standard_scale_factor"] <= metrics["fit_scale_factor"]
+    assert metrics["paper_text_warning"] == (
+        metrics["smallest_text_paper_height_mm"] < 2.0
+    )
 
 
 @pytest.mark.parametrize("coupler_count", [1, 2, 3])
@@ -642,6 +673,38 @@ def test_dense_double_bus_station_with_bus_vts_and_couplers(tmp_path, coupler_co
         for bay in level["bays"]
     ) == coupler_count
     _assert_devices_exist(layout, doc, expected_bays=22 + coupler_count)
+    metrics = report["quality_metrics"]
+    assert metrics["empty_space_ratio"] <= 0.85
+    assert max(metrics["transformer_connection_bends"].values()) <= 2
+    assert metrics["max_transformer_bay_horizontal_offset_mm"] == pytest.approx(0.0)
+    assert metrics["drawing_bounds_mm"][2] > metrics["drawing_bounds_mm"][0]
+    assert metrics["drawing_bounds_mm"][3] > metrics["drawing_bounds_mm"][1]
+    assert metrics["nearest_standard_scale_factor"] <= metrics["fit_scale_factor"]
+    assert metrics["smallest_text_paper_height_mm"] == pytest.approx(
+        metrics["smallest_text_height_mm"]
+        * metrics["nearest_standard_scale_factor"]
+    )
+    for placement in layout["device_placements"]:
+        if placement["kind"] != "bay":
+            continue
+        breaker_height = layout["positions"]["breaker_height_by_level_mm"][
+            placement["voltage_level_id"]
+        ]
+        assert (
+            metrics["per_bay_wire_length_mm"][placement["id"]]
+            <= 100 * breaker_height
+        )
+    for record in (
+        list(layout["positions"]["bay_slot_spacing"].values())
+        + list(layout["positions"]["busbar_spacing"].values())
+        + list(layout["positions"]["bay_height_spacing"].values())
+        + list(layout["positions"]["level_gap_spacing"].values())
+    ):
+        lower = record["target_ratio"] * 0.7
+        upper = record["target_ratio"] * 1.3
+        assert record["ratio"] >= lower
+        if record["ratio"] > upper:
+            assert record["fit_required_mm"] >= record["actual_mm"] - 1e-6
 
 
 @pytest.mark.parametrize(
@@ -666,6 +729,7 @@ def test_transformer_routing_variants(
 
 def test_fixed_seed_random_transformer_stations_all_pass(tmp_path):
     max_transformer_offset = 0.0
+    max_empty_space_ratio = 0.0
     for seed in range(200):
         rng = random.Random(seed)
         model = _transformer_station(
@@ -687,9 +751,64 @@ def test_fixed_seed_random_transformer_stations_all_pass(tmp_path):
                 "max_transformer_bay_horizontal_offset_mm"
             ],
         )
+        max_empty_space_ratio = max(
+            max_empty_space_ratio,
+            report["quality_metrics"]["empty_space_ratio"],
+        )
     assert max_transformer_offset < 10000.0, (
         f"transformer-to-bay horizontal offset reached {max_transformer_offset} mm"
     )
+    assert max_empty_space_ratio <= 0.85
+
+
+def test_seed_one_bay_groups_fit_their_sections_after_paired_transformer_alignment(
+    tmp_path,
+):
+    rng = random.Random(1)
+    model = _transformer_station(
+        transformer_count=rng.randint(1, 4),
+        section_count=rng.randint(3, 4),
+        same_section=rng.random() < 0.2,
+        rng=rng,
+    )
+    model_path = _write_station(tmp_path, model)
+    layout, _, report = _build(model, model_path)
+
+    assert report["status"] == "passed"
+    assert all(layout["checks"].values())
+
+
+def test_seed_five_transformer_routes_get_distinct_clear_tracks(tmp_path):
+    rng = random.Random(5)
+    model = _transformer_station(
+        transformer_count=rng.randint(1, 4),
+        section_count=rng.randint(3, 4),
+        same_section=rng.random() < 0.2,
+        rng=rng,
+    )
+    model_path = _write_station(tmp_path, model)
+    layout, _, report = _build(model, model_path)
+
+    assert report["status"] == "passed"
+    assert all(layout["checks"].values())
+    assert max(
+        report["quality_metrics"]["transformer_connection_bends"].values()
+    ) <= 2
+
+
+def test_seed_eleven_transformer_labels_avoid_later_transformer_symbols(tmp_path):
+    rng = random.Random(11)
+    model = _transformer_station(
+        transformer_count=rng.randint(1, 4),
+        section_count=rng.randint(3, 4),
+        same_section=rng.random() < 0.2,
+        rng=rng,
+    )
+    model_path = _write_station(tmp_path, model)
+    layout, _, report = _build(model, model_path)
+
+    assert report["status"] == "passed"
+    assert all(layout["checks"].values())
 
 
 def test_misaligned_busbar_sections_keep_declared_connections(tmp_path):
@@ -851,6 +970,23 @@ def test_validation_detects_missing_connection_wires_and_missing_devices(tmp_pat
     missing_device["device_placements"][0]["devices"].clear()
     device_checks = validate_layout_data(missing_device)
     assert not device_checks["device_counts_match_templates"]["passed"]
+
+
+def test_validation_rejects_bay_height_outside_target_band(tmp_path):
+    model = _single_outgoing_model()
+    model_path = _write_station(tmp_path, model)
+    layout, _, _ = _build(model, model_path)
+    invalid = copy.deepcopy(layout)
+    spacing = invalid["positions"]["bay_height_spacing"]["vl-x"]
+    spacing["ratio"] = spacing["target_ratio"] * 0.69
+
+    checks = validate_layout_data(invalid)
+
+    assert not checks["quality_metrics"]["passed"]
+    assert any(
+        "below target band" in error
+        for error in checks["quality_metrics"]["errors"]
+    )
 
 
 def test_validation_rejects_an_extra_junction_at_an_unconnected_wire_crossing():

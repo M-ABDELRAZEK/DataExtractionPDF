@@ -47,6 +47,7 @@ def build_template_geometry(
     preview_annotations: bool = True,
     connection_count: int = 1,
     connection_points: Sequence[Point] | None = None,
+    selector_join_y: float | None = None,
 ) -> TemplateGeometry:
     """Build local DXF-backed geometry and its exact model-connection ports."""
     resolved = resolve_template(
@@ -91,6 +92,15 @@ def build_template_geometry(
                 f"{template_set_name}.{template['id']}.connection_points: "
                 "expected at least one point"
             )
+    if selector_join_y is not None and (
+        isinstance(selector_join_y, bool)
+        or not isinstance(selector_join_y, (int, float))
+        or not math.isfinite(selector_join_y)
+    ):
+        raise BayTemplateError(
+            f"{template_set_name}.{template['id']}.selector_join_y: "
+            "expected a finite y coordinate"
+        )
     if connection_mode == "selector_bank" and selector is None:
         raise BayTemplateError(
             f"{template_set_name}.{template['id']}.selector: required for selector_bank"
@@ -130,6 +140,8 @@ def build_template_geometry(
                 tbd_markers,
             )
         join_y = min(point[1] for point in selector_outputs) - 60.0
+        if selector_join_y is not None:
+            join_y = min(join_y, float(selector_join_y))
         for output in selector_outputs:
             _add_wire(space, output, (output[0], join_y), "SLD_WIRES")
         _add_wire(
