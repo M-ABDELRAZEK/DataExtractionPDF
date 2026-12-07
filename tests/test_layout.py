@@ -774,16 +774,8 @@ def test_quality_metrics_are_present_and_enforce_the_required_limits(tmp_path):
     assert metrics["empty_space_ratio"] <= 0.85
     assert max(metrics["transformer_connection_bends"].values(), default=0) <= 2
     for bay_id, length_h in metrics["per_bay_wire_length_H"].items():
-        placement = next(
-            item for item in layout["device_placements"] if item["id"] == bay_id
-        )
-        cap = {
-            "ordinary": 55,
-            "misaligned_selector_bank": 205,
-            "non_adjacent_selector_bank": 330,
-        }[placement["wire_length_class"]]
-        assert length_h <= cap
-    assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+        assert length_h <= metrics["per_bay_wire_length_cap_H"][bay_id] + 1e-6
+    assert metrics["text_height_paper_mm"] == pytest.approx(2.0)
     assert metrics["smallest_text_paper_height_mm"] >= 2.0
     assert metrics["selected_scale"].startswith("1:")
     assert metrics["wire_length_distribution_H"]["median"] >= 0
@@ -801,9 +793,9 @@ def test_auto_scale_fits_at_largest_standard_scale_and_keeps_text_readable(tmp_p
     assert report["status"] == "passed"
     assert all(layout["checks"].values())
     assert metrics["sheet_fits"]
-    assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+    assert metrics["text_height_paper_mm"] == pytest.approx(2.0)
     assert metrics["smallest_text_paper_height_mm"] >= 2.0
-    assert layout["text_height_model_mm"] == pytest.approx(2.5 * denominator)
+    assert layout["text_height_model_mm"] == pytest.approx(2.0 * denominator)
     earlier_scales = [1.0, 2.0, 2.5, 5.0, 10.0]
     for candidate in earlier_scales:
         if candidate >= denominator:
@@ -819,18 +811,39 @@ def test_auto_scale_stops_at_one_to_ten_when_sheet_is_too_small(tmp_path):
     model = _single_outgoing_model(bay_count=8)
     model_path = _write_station(tmp_path, model)
     _, _, report = build_layout(
-        model, model_path, usable_area_mm=(500.0, 200.0)
+        model, model_path, usable_area_mm=(100.0, 100.0)
     )
 
     metrics = report["quality_metrics"]
     assert report["status"] == "failed"
     assert not metrics["sheet_fits"]
     assert metrics["selected_scale"] == "1:10"
-    assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+    assert metrics["text_height_paper_mm"] == pytest.approx(2.0)
     assert any(
         "sheet is too small for this station" in error
         for error in report["errors"]
     )
+
+
+def test_sheet_pressure_relaxes_pitch_only_to_geometry_clearance(tmp_path):
+    model = _dense_double_bus_station()
+    model_path = _write_station(tmp_path, model)
+
+    layout, _, report = build_layout(
+        model, model_path, usable_area_mm=(662.5, 500.0)
+    )
+
+    assert report["status"] == "passed"
+    assert layout["compact_spacing"]
+    assert report["quality_metrics"]["sheet_fits"]
+    assert all(layout["checks"].values())
+    assert any(
+        record["ratio"] < record["target_ratio"] * 0.7
+        for record in layout["positions"]["bay_slot_spacing"].values()
+    )
+    for record in layout["positions"]["bay_slot_spacing"].values():
+        for pair in record["adjacent_clearance_checks"]:
+            assert pair["actual_mm"] >= pair["geometric_minimum_mm"] - 1e-6
 
 
 def test_explicit_scale_cannot_exceed_one_to_ten(tmp_path):
@@ -891,7 +904,7 @@ def test_quality_cap_rejects_a_deliberately_long_bay_detour(tmp_path):
 
     assert not checks["quality_metrics"]["passed"]
     assert any(
-        "exceeds 55H cap" in error
+        "exceeds geometry-based cap" in error
         for error in checks["quality_metrics"]["errors"]
     )
 
@@ -1039,9 +1052,9 @@ def test_report_records_longest_label_before_and_after_wrapping(tmp_path):
     assert metrics["longest_label_before_wrapping"] == "station-service-bay-001"
     assert metrics["longest_label_before_wrapping_characters"] == 23
     assert metrics["longest_label_after_wrapping"] == (
-        "station-\nservice-bay-\n001"
+        "station-\nservice-\nbay-001"
     )
-    assert metrics["longest_label_after_wrapping_characters"] == 12
+    assert metrics["longest_label_after_wrapping_characters"] == 8
 
 
 def test_svg_page_uses_drawing_bounds_not_a4(tmp_path):
@@ -1073,10 +1086,10 @@ def test_usable_area_parameter_controls_paper_fit_metrics(tmp_path):
     assert metrics["sheet_fits"]
     assert metrics["drawing_size_on_paper_mm"][0] <= 300.0
     assert metrics["drawing_size_on_paper_mm"][1] <= 200.0
-    assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+    assert metrics["text_height_paper_mm"] == pytest.approx(2.0)
     assert metrics["smallest_text_paper_height_mm"] >= 2.0
     assert layout["text_height_model_mm"] == pytest.approx(
-        2.5 * metrics["scale_denominator"]
+        2.0 * metrics["scale_denominator"]
     )
 
 
@@ -1109,14 +1122,9 @@ def test_dense_double_bus_station_with_bus_vts_and_couplers(tmp_path, coupler_co
     for placement in layout["device_placements"]:
         if placement["kind"] != "bay":
             continue
-        cap = {
-            "ordinary": 55,
-            "misaligned_selector_bank": 205,
-            "non_adjacent_selector_bank": 330,
-        }[placement["wire_length_class"]]
-        assert (
-            metrics["per_bay_wire_length_H"][placement["id"]]
-            <= cap
+        bay_id = placement["id"]
+        assert metrics["per_bay_wire_length_H"][bay_id] <= (
+            metrics["per_bay_wire_length_cap_H"][bay_id] + 1e-6
         )
     for record in (
         list(layout["positions"]["bay_slot_spacing"].values())
@@ -1140,7 +1148,7 @@ def test_coupler_labels_are_placed_after_selector_bank_routes(tmp_path):
     assert report["status"] == "passed"
     assert layout["checks"]["no_wire_text_overlaps"]
     assert report["quality_metrics"]["scale_denominator"] > 1.0
-    assert report["quality_metrics"]["text_height_paper_mm"] == pytest.approx(2.5)
+    assert report["quality_metrics"]["text_height_paper_mm"] == pytest.approx(2.0)
 
 
 @pytest.mark.parametrize(
@@ -1169,7 +1177,10 @@ def test_fixed_seed_random_double_bus_stations_pass_or_report_unsupported(tmp_pa
     supported_count = 0
     unsupported_count = 0
     wire_lengths_by_class = {}
+    cap_ratios_by_class = {}
+    all_cap_ratios = []
     bays_over_50h = []
+    unsupported_seeds = []
     for seed in range(200):
         rng = random.Random(seed)
         model = _random_dense_gis_station(rng)
@@ -1189,6 +1200,7 @@ def test_fixed_seed_random_double_bus_stations_pass_or_report_unsupported(tmp_pa
                 f"seed {seed}: unsupported layout was not field-specific: {message}"
             )
             unsupported_count += 1
+            unsupported_seeds.append({"seed": seed, "reason": message})
             continue
         assert report["status"] == "passed", (
             f"seed {seed}: {report['errors']}"
@@ -1196,7 +1208,7 @@ def test_fixed_seed_random_double_bus_stations_pass_or_report_unsupported(tmp_pa
         supported_count += 1
         assert all(layout["checks"].values()), f"seed {seed}: {layout['checks']}"
         metrics = report["quality_metrics"]
-        assert metrics["text_height_paper_mm"] == pytest.approx(2.5)
+        assert metrics["text_height_paper_mm"] == pytest.approx(2.0)
         assert metrics["smallest_text_paper_height_mm"] >= 2.0
         max_empty_space_ratio = max(
             max_empty_space_ratio,
@@ -1210,7 +1222,19 @@ def test_fixed_seed_random_double_bus_stations_pass_or_report_unsupported(tmp_pa
         for bay_id, length_h in metrics["per_bay_wire_length_H"].items():
             wire_class = placements[bay_id].get("wire_length_class", "ordinary")
             wire_lengths_by_class.setdefault(wire_class, []).append(length_h)
+            cap_ratio = metrics["per_bay_wire_length_cap_ratio"][bay_id]
+            cap_ratios_by_class.setdefault(wire_class, []).append(cap_ratio)
+            all_cap_ratios.append(cap_ratio)
+            assert cap_ratio <= 1.0 + 1e-6, (
+                f"seed {seed}, bay {bay_id}: actual/cap={cap_ratio:.6f}"
+            )
             if length_h > 50.0:
+                horizontal_span_mm = metrics[
+                    "per_bay_declared_connection_horizontal_span_mm"
+                ][bay_id]
+                breaker_height = layout["positions"][
+                    "breaker_height_by_level_mm"
+                ][placements[bay_id]["voltage_level_id"]]
                 bays_over_50h.append(
                     {
                         "seed": seed,
@@ -1220,6 +1244,10 @@ def test_fixed_seed_random_double_bus_stations_pass_or_report_unsupported(tmp_pa
                             "template_id", "unknown"
                         ),
                         "length_H": length_h,
+                        "horizontal_span_H": round(
+                            horizontal_span_mm / breaker_height, 6
+                        ),
+                        "cap_H": metrics["per_bay_wire_length_cap_H"][bay_id],
                     }
                 )
 
@@ -1254,7 +1282,13 @@ def test_fixed_seed_random_double_bus_stations_pass_or_report_unsupported(tmp_pa
                     wire_class: distribution(lengths)
                     for wire_class, lengths in sorted(wire_lengths_by_class.items())
                 },
+                "actual_to_cap_ratio_distribution": distribution(all_cap_ratios),
+                "actual_to_cap_ratio_by_class": {
+                    wire_class: distribution(values)
+                    for wire_class, values in sorted(cap_ratios_by_class.items())
+                },
                 "bays_over_50H_count": len(bays_over_50h),
+                "unsupported_seeds": unsupported_seeds,
                 "bays_over_50H_by_class_template": dict(
                     sorted(over_50h_by_class_template.items())
                 ),
@@ -1293,8 +1327,10 @@ def test_seed_one_bay_groups_fit_their_sections_after_paired_transformer_alignme
         if item["id"] == "synthetic-line-S1-1"
     )
     assert line_placement["wire_length_class"] == "misaligned_selector_bank"
-    assert line_route == pytest.approx(176.900422)
-    assert line_route <= 205.0
+    assert line_route == pytest.approx(104.926796)
+    assert line_route <= report["quality_metrics"]["per_bay_wire_length_cap_H"][
+        "synthetic-line-S1-1"
+    ]
 
 
 def test_seed_five_transformer_routes_get_distinct_clear_tracks(tmp_path):
@@ -1335,8 +1371,31 @@ def test_seed_eleven_transformer_labels_avoid_later_transformer_symbols(tmp_path
         and placement["wire_length_class"] == "non_adjacent_selector_bank"
     ]
     assert non_adjacent_routes
-    assert max(non_adjacent_routes) == pytest.approx(285.86)
-    assert max(non_adjacent_routes) <= 330.0
+    assert max(non_adjacent_routes) == pytest.approx(156.966321)
+    cap_by_bay = report["quality_metrics"]["per_bay_wire_length_cap_H"]
+    assert all(
+        report["quality_metrics"]["per_bay_wire_length_H"][placement["id"]]
+        <= cap_by_bay[placement["id"]]
+        for placement in layout["device_placements"]
+        if placement["kind"] == "bay"
+        and placement["wire_length_class"] == "non_adjacent_selector_bank"
+    )
+
+
+@pytest.mark.parametrize("seed", [2, 4])
+def test_seed_selector_endpoints_clear_section_link_breakers(tmp_path, seed):
+    model = _random_dense_gis_station(random.Random(seed))
+    model_path = _write_station(tmp_path / f"selector-clearance-{seed}", model)
+
+    layout, _, report = build_layout(
+        model,
+        model_path,
+        usable_area_mm=(10_000.0, 10_000.0),
+        scale="1:10",
+    )
+
+    assert report["status"] == "passed", f"seed {seed}: {report['errors']}"
+    assert all(layout["checks"].values()), f"seed {seed}: {layout['checks']}"
 
 
 def test_misaligned_busbar_sections_keep_declared_connections(tmp_path):
@@ -1361,7 +1420,10 @@ def test_misaligned_busbar_sections_keep_declared_connections(tmp_path):
     ) == 2
     assert line_placement["wire_length_class"] == "misaligned_selector_bank"
     line_length_h = report["quality_metrics"]["per_bay_wire_length_H"][line["id"]]
-    assert 50.0 < line_length_h <= 205.0
+    assert 50.0 < line_length_h
+    assert line_length_h <= report["quality_metrics"]["per_bay_wire_length_cap_H"][
+        line["id"]
+    ]
     assert report["quality_metrics"]["wire_length_distribution_H"]["over_50H"]
     _assert_devices_exist(layout, doc, expected_bays=9)
 
