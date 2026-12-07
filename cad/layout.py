@@ -65,6 +65,7 @@ _MIN_BREAKER_PAPER_HEIGHT_MM = 4.0
 _DEFAULT_TEXT_PAPER_HEIGHT_MM = 2.0
 _MIN_TEXT_PAPER_HEIGHT_MM = 2.0
 _DEFAULT_LABEL_MAX_CHARS = 10
+_LABEL_OWNER_MAX_DISTANCE_PITCHES = 1.0
 _SPACING_TOLERANCE = 0.30
 _SPACING_CLEARANCE_RATIO = 0.05
 _BAY_WIRE_LENGTH_LIMIT_BREAKER_HEIGHTS = 55.0
@@ -117,6 +118,48 @@ def _text_height(entity: Any) -> float:
         if entity.dxftype() == "MTEXT"
         else entity.dxf.height
     )
+
+
+def _upright_rotation_degrees(rotation: float) -> float:
+    angle = rotation % 360.0
+    if 90.0 < angle < 270.0:
+        angle = (angle + 180.0) % 360.0
+    if angle > 180.0:
+        angle -= 360.0
+    return angle
+
+
+def _text_orientation(entity: Any, parent_rotation: float = 0.0) -> dict[str, Any]:
+    flags = (
+        int(entity.dxf.get("text_generation_flag", 0))
+        if entity.dxftype() == "TEXT"
+        else 0
+    )
+    return {
+        "rotation_degrees": round(
+            _upright_rotation_degrees(
+                float(entity.dxf.get("rotation", 0.0)) + parent_rotation
+            ),
+            6,
+        ),
+        "mirrored": bool(flags & 2),
+        "upside_down": bool(flags & 4),
+    }
+
+
+def _keep_geometry_text_upright(
+    geometry: TemplateGeometry, parent_rotation: float
+) -> None:
+    for entity in _text_entities(geometry.document.modelspace()):
+        world_rotation = (
+            float(entity.dxf.get("rotation", 0.0)) + parent_rotation
+        )
+        entity.dxf.rotation = (
+            _upright_rotation_degrees(world_rotation) - parent_rotation
+        )
+        if entity.dxftype() == "TEXT":
+            flags = int(entity.dxf.get("text_generation_flag", 0))
+            entity.dxf.text_generation_flag = flags & ~6
 
 
 def _text_content(entity: Any) -> str:
@@ -1073,6 +1116,126 @@ def _boxes_overlap(
     )
 
 
+def _union_bounds(boxes: list[list[float]]) -> list[float] | None:
+    if not boxes:
+        return None
+    return [
+        min(box[0] for box in boxes),
+        min(box[1] for box in boxes),
+        max(box[2] for box in boxes),
+        max(box[3] for box in boxes),
+    ]
+
+
+def _box_distance(first: list[float], second: list[float]) -> float:
+    dx = max(first[0] - second[2], second[0] - first[2], 0.0)
+    dy = max(first[1] - second[3], second[1] - first[3], 0.0)
+    return math.hypot(dx, dy)
+
+
+def _owner_bounds(layout_data: dict[str, Any], owner: str) -> list[float] | None:
+    if owner == "station":
+        boxes = [
+            item["bounds"] for item in layout_data.get("device_bounds", [])
+        ] + [
+            item["bounds"]
+            for item in layout_data.get("text_bounds", [])
+            if item.get("kind") != "layout_label"
+        ] + [
+            [
+                min(wire["start"][0], wire["end"][0]),
+                min(wire["start"][1], wire["end"][1]),
+                max(wire["start"][0], wire["end"][0]),
+                max(wire["start"][1], wire["end"][1]),
+            ]
+            for wire in layout_data.get("wires", [])
+        ]
+    else:
+        boxes = [
+            item["bounds"]
+            for item in layout_data.get("device_bounds", [])
+            if item["owner"] == owner
+        ] + [
+            item["bounds"]
+            for item in layout_data.get("text_bounds", [])
+            if item["owner"] == owner
+            and item.get("kind") != "layout_label"
+        ]
+    return _union_bounds(boxes)
+
+
+def _label_candidate_positions(
+    label: Any,
+    owner_bounds: list[float],
+    max_distance_mm: float,
+    clearance_mm: float,
+) -> list[tuple[Point, list[float], float]]:
+    current_bounds = list(_entity_bounds(label))
+    current_insert = (float(label.dxf.insert.x), float(label.dxf.insert.y))
+    width = current_bounds[2] - current_bounds[0]
+    height = current_bounds[3] - current_bounds[1]
+    candidates: list[tuple[Point, list[float], float, int]] = []
+    seen: set[tuple[float, float]] = set()
+
+    def add(left: float, bottom: float) -> None:
+        candidate_bounds = [
+            left,
+            bottom,
+            left + width,
+            bottom + height,
+        ]
+        distance = _box_distance(candidate_bounds, owner_bounds)
+        if distance > max_distance_mm + _EPSILON:
+            return
+        insert = (
+            current_insert[0] + left - current_bounds[0],
+            current_insert[1] + bottom - current_bounds[1],
+        )
+        key = (round(insert[0], 6), round(insert[1], 6))
+        if key in seen:
+            return
+        seen.add(key)
+        candidates.append((insert, candidate_bounds, distance, len(candidates)))
+
+    add(current_bounds[0], current_bounds[1])
+    owner_center_x = (owner_bounds[0] + owner_bounds[2]) / 2.0
+    owner_center_y = (owner_bounds[1] + owner_bounds[3]) / 2.0
+    step = max(clearance_mm, _text_height(label) / 2.0)
+    distances = [clearance_mm]
+    while distances[-1] < max_distance_mm - _EPSILON:
+        distances.append(min(distances[-1] + step, max_distance_mm))
+    for distance in distances:
+        positions = [
+            (owner_bounds[2] + distance, owner_center_y - height / 2.0),
+            (owner_bounds[0] - distance - width, owner_center_y - height / 2.0),
+            (owner_center_x - width / 2.0, owner_bounds[3] + distance),
+            (owner_center_x - width / 2.0, owner_bounds[1] - distance - height),
+        ]
+        diagonal_gap = distance / math.sqrt(2.0)
+        if diagonal_gap >= clearance_mm:
+            positions.extend(
+                [
+                    (owner_bounds[2] + diagonal_gap, owner_bounds[3] + diagonal_gap),
+                    (
+                        owner_bounds[0] - diagonal_gap - width,
+                        owner_bounds[3] + diagonal_gap,
+                    ),
+                    (
+                        owner_bounds[2] + diagonal_gap,
+                        owner_bounds[1] - diagonal_gap - height,
+                    ),
+                    (
+                        owner_bounds[0] - diagonal_gap - width,
+                        owner_bounds[1] - diagonal_gap - height,
+                    ),
+                ]
+            )
+        for left, bottom in positions:
+            add(left, bottom)
+    candidates.sort(key=lambda item: (item[2], item[3]))
+    return [(insert, bounds, distance) for insert, bounds, distance, _ in candidates]
+
+
 def _line_crosses_box(
     start: Point, end: Point, bounds: list[float]
 ) -> bool:
@@ -1091,7 +1254,7 @@ def _line_crosses_box(
     return True
 
 
-def _render_svg(doc: ezdxf.EzDxf) -> str:
+def _render_svg(doc: ezdxf.EzDxf, margin_mm: float = 20.0) -> str:
     backend = SVGBackend()
     Frontend(RenderContext(doc), backend).draw_layout(doc.modelspace())
     extents = bbox.extents(doc.modelspace())
@@ -1100,6 +1263,7 @@ def _render_svg(doc: ezdxf.EzDxf) -> str:
     else:
         padding = max(
             20.0,
+            margin_mm,
             (extents.extmax.x - extents.extmin.x)
             * 0.01,
             (extents.extmax.y - extents.extmin.y)
@@ -1386,6 +1550,11 @@ def validate_layout_data(layout_data: dict[str, Any]) -> dict[str, dict[str, Any
         layout_data,
         tuple(layout_data.get("usable_area_mm", _DEFAULT_USABLE_AREA_MM)),
     )
+    label_near_owner = _label_near_owner_check(layout_data)
+    text_orientation = _text_orientation_errors(layout_data)
+    drawing_bounds, drawing_margin = _drawing_bounds_errors(
+        layout_data, quality_metrics
+    )
     quality_errors = []
     if quality_metrics["smallest_text_paper_height_mm"] < _MIN_TEXT_PAPER_HEIGHT_MM:
         quality_errors.append(
@@ -1573,6 +1742,17 @@ def validate_layout_data(layout_data: dict[str, Any]) -> dict[str, dict[str, Any
         "no_wire_text_overlaps": {
             "errors": wire_text_errors,
             "passed": not wire_text_errors,
+        },
+        "label_near_owner": label_near_owner,
+        "text_orientation": {
+            "errors": text_orientation,
+            "passed": not text_orientation,
+        },
+        "drawing_bounds_include_labels": {
+            "errors": drawing_bounds,
+            "minimum_margin_mm": drawing_margin,
+            "required_margin_mm": quality_metrics["drawing_margin_mm"],
+            "passed": not drawing_bounds,
         },
         "quality_metrics": {
             "metrics": quality_metrics,
@@ -2148,6 +2328,11 @@ def _quality_metrics(
         item["bounds"]
         for item in layout_data.get("device_bounds", [])
         + layout_data.get("text_bounds", [])
+        + [
+            {"bounds": label["bounds"]}
+            for label in layout_data.get("labels", [])
+            if "bounds" in label
+        ]
     ]
     coordinates = [
         coordinate
@@ -2159,17 +2344,39 @@ def _quality_metrics(
         coordinate for box in bounds for coordinate in box
     )
     if coordinates:
-        drawing_bounds = [
+        content_bounds = [
             min(coordinates[0::2]),
             min(coordinates[1::2]),
             max(coordinates[0::2]),
             max(coordinates[1::2]),
         ]
-        drawing_area = max(0.0, drawing_bounds[2] - drawing_bounds[0]) * max(
-            0.0, drawing_bounds[3] - drawing_bounds[1]
+        content_area = max(0.0, content_bounds[2] - content_bounds[0]) * max(
+            0.0, content_bounds[3] - content_bounds[1]
         )
     else:
-        drawing_area = 0.0
+        content_bounds = [0.0, 0.0, 0.0, 0.0]
+        content_area = 0.0
+    content_width = max(0.0, content_bounds[2] - content_bounds[0])
+    content_height = max(0.0, content_bounds[3] - content_bounds[1])
+    maximum_text_height = max(
+        (
+            float(item.get("height_mm", 0.0))
+            for item in layout_data.get("text_bounds", [])
+        ),
+        default=float(layout_data.get("text_height_model_mm", 0.0)),
+    )
+    drawing_margin_mm = max(
+        20.0,
+        maximum_text_height * 2.0,
+        content_width * 0.01,
+        content_height * 0.01,
+    )
+    drawing_bounds = [
+        content_bounds[0] - drawing_margin_mm,
+        content_bounds[1] - drawing_margin_mm,
+        content_bounds[2] + drawing_margin_mm,
+        content_bounds[3] + drawing_margin_mm,
+    ]
     footprint_owners = {
         placement["id"]
         for placement in layout_data.get("device_placements", [])
@@ -2206,7 +2413,7 @@ def _quality_metrics(
     ]
     footprint_area = _rectangle_union_area(footprint_bounds)
     symbol_text_empty_space_ratio = (
-        1.0 - _rectangle_union_area(bounds) / drawing_area if drawing_area else 1.0
+        1.0 - _rectangle_union_area(bounds) / content_area if content_area else 1.0
     )
     drawing_width = (
         max(0.0, drawing_bounds[2] - drawing_bounds[0]) if coordinates else 0.0
@@ -2385,6 +2592,10 @@ def _quality_metrics(
         "drawing_bounds_mm": (
             [round(value, 6) for value in drawing_bounds] if coordinates else None
         ),
+        "drawing_content_bounds_mm": (
+            [round(value, 6) for value in content_bounds] if coordinates else None
+        ),
+        "drawing_margin_mm": round(drawing_margin_mm, 6),
         "drawing_width_mm": round(drawing_width, 6),
         "drawing_height_mm": round(drawing_height, 6),
         "drawing_size_on_paper_mm": [
@@ -2455,7 +2666,7 @@ def _quality_metrics(
             max(horizontal_offsets, default=0.0), 6
         ),
         "empty_space_ratio": round(
-            1.0 - footprint_area / drawing_area if drawing_area else 1.0,
+            1.0 - footprint_area / content_area if content_area else 1.0,
             9,
         ),
         "symbol_text_empty_space_ratio": round(
@@ -2520,6 +2731,126 @@ def _quality_metrics(
         },
         "wire_crossings": _wire_crossing_count(wires),
     }
+
+
+def _label_near_owner_check(layout_data: dict[str, Any]) -> dict[str, Any]:
+    errors = []
+    distances = []
+    label_metrics = []
+    maximum_allowed = 0.0
+    for label in layout_data.get("labels", []):
+        owner = str(label.get("owner", ""))
+        label_bounds = label.get("bounds")
+        owner_bounds = _owner_bounds(layout_data, owner)
+        if not isinstance(label_bounds, list) or len(label_bounds) != 4:
+            errors.append(f"{owner}: label has no valid bounds")
+            continue
+        if owner_bounds is None:
+            errors.append(f"{owner}: label owner has no bounds")
+            continue
+        owner_pitch = float(label.get("owner_pitch_mm", 0.0))
+        limit = owner_pitch * _LABEL_OWNER_MAX_DISTANCE_PITCHES
+        maximum_allowed = max(maximum_allowed, limit)
+        distance = _box_distance(label_bounds, owner_bounds)
+        distances.append((distance, owner, str(label.get("text", "")), limit))
+        label_metrics.append(
+            {
+                "owner": owner,
+                "text": str(label.get("text", "")),
+                "distance_mm": round(distance, 6),
+                "maximum_distance_mm": round(limit, 6),
+            }
+        )
+        if owner_pitch <= 0.0:
+            errors.append(f"{owner}: label owner pitch must be positive")
+        elif distance > limit + _EPSILON:
+            errors.append(
+                f"{owner}: label is {distance:.3f} mm from owner bounds; "
+                f"maximum is {limit:.3f} mm "
+                f"({_LABEL_OWNER_MAX_DISTANCE_PITCHES:g}x owner-level bay pitch)"
+            )
+    worst = max(distances, default=(0.0, None, None, 0.0))
+    return {
+        "errors": errors,
+        "max_observed_distance_mm": round(worst[0], 6),
+        "max_allowed_distance_mm": round(maximum_allowed, 6),
+        "labels": label_metrics,
+        "worst_label": {
+            "owner": worst[1],
+            "text": worst[2],
+            "allowed_distance_mm": round(worst[3], 6),
+        },
+        "passed": not errors,
+    }
+
+
+def _text_orientation_errors(layout_data: dict[str, Any]) -> list[str]:
+    errors = []
+    for text in layout_data.get("text_bounds", []):
+        rotation = float(text.get("rotation_degrees", 0.0))
+        owner = text.get("owner", "unknown")
+        content = text.get("text", "")
+        if text.get("mirrored"):
+            errors.append(f"{owner}: text {content!r} is mirrored")
+        if text.get("upside_down"):
+            errors.append(f"{owner}: text {content!r} is upside down")
+        if rotation < -90.0 - _EPSILON or rotation > 90.0 + _EPSILON:
+            errors.append(
+                f"{owner}: text {content!r} has non-upright rotation "
+                f"{rotation:.3f} degrees"
+            )
+    return errors
+
+
+def _drawing_bounds_errors(
+    layout_data: dict[str, Any], quality_metrics: dict[str, Any]
+) -> tuple[list[str], float]:
+    drawing_bounds = quality_metrics.get("drawing_bounds_mm")
+    content_bounds = quality_metrics.get("drawing_content_bounds_mm")
+    if not drawing_bounds or not content_bounds:
+        return ["drawing bounds could not be calculated"], 0.0
+    errors = []
+    for label in layout_data.get("labels", []):
+        bounds = label.get("bounds")
+        if not isinstance(bounds, list) or len(bounds) != 4:
+            errors.append(
+                f"{label.get('owner', 'unknown')}: label is missing bounds"
+            )
+        elif any(
+            bounds[index] < drawing_bounds[index] - _EPSILON
+            or bounds[index + 2] > drawing_bounds[index + 2] + _EPSILON
+            for index in (0, 1)
+        ):
+            errors.append(
+                f"{label.get('owner', 'unknown')}: label extents exceed drawing bounds"
+            )
+    for text in layout_data.get("text_bounds", []):
+        bounds = text.get("bounds")
+        if not isinstance(bounds, list) or len(bounds) != 4:
+            errors.append(
+                f"{text.get('owner', 'unknown')}: text is missing bounds"
+            )
+        elif any(
+            bounds[index] < drawing_bounds[index] - _EPSILON
+            or bounds[index + 2] > drawing_bounds[index + 2] + _EPSILON
+            for index in (0, 1)
+        ):
+            errors.append(
+                f"{text.get('owner', 'unknown')}: text extents exceed drawing bounds"
+            )
+    margin = min(
+        content_bounds[0] - drawing_bounds[0],
+        content_bounds[1] - drawing_bounds[1],
+        drawing_bounds[2] - content_bounds[2],
+        drawing_bounds[3] - content_bounds[3],
+    )
+    required_margin = float(quality_metrics.get("drawing_margin_mm", 0.0))
+    if margin < required_margin - _EPSILON:
+        errors.append(
+            f"drawing margin is {margin:.3f} mm; "
+            f"required margin is {required_margin:.3f} mm"
+        )
+    return errors, round(margin, 6)
 
 
 def _build_layout_at_scale(
@@ -3932,6 +4263,19 @@ def _build_layout_at_scale(
                 }
             )
 
+    def label_owner_pitch(level_id: str) -> float:
+        return max(
+            (
+                pitch
+                for (pitch_level_id, _section_index), pitch in bay_slot_pitches.items()
+                if pitch_level_id == level_id
+            ),
+            default=(
+                breaker_height_by_level[level_id]
+                * _SPACING_TARGETS["bay_column_pitch"]
+            ),
+        )
+
     all_template_instances = [
         (bay["id"], bay, level, bay_geometry[bay["id"]][0], "bay")
         for _, level in levels
@@ -4378,6 +4722,7 @@ def _build_layout_at_scale(
             ]
         else:
             planned_wires = []
+        _keep_geometry_text_upright(geometry, angle)
         _position_template_labels(
             geometry,
             insert,
@@ -4436,6 +4781,8 @@ def _build_layout_at_scale(
                     "text": _text_content(text),
                     "bounds": _world_bounds(_entity_bounds(text), insert, angle),
                     "height_mm": _text_height(text),
+                    "kind": "template",
+                    **_text_orientation(text, angle),
                 }
             )
         for marker in geometry.document.modelspace().query("POINT[layer=='SLD_EXTERNAL']"):
@@ -4528,8 +4875,11 @@ def _build_layout_at_scale(
             "text": label_text,
             "lines": _wrap_label_lines(label_text, label_max_chars),
             "position": [round(label_x, 6), round(label_y, 6)],
+            "bounds": list(_entity_bounds(layout_label)),
             "layer": "SLD_TEXT",
             "owner": item_id,
+            "owner_pitch_mm": round(label_owner_pitch(level["id"]), 6),
+            **_text_orientation(layout_label),
         }
         labels.append(label_record)
         label_bounds = _entity_bounds(layout_label)
@@ -4539,6 +4889,8 @@ def _build_layout_at_scale(
             "bounds": list(label_bounds),
             "height_mm": _text_height(layout_label),
             "clearance_mm": clearance_by_level[level["id"]],
+            "kind": "layout_label",
+            **_text_orientation(layout_label),
         }
         text_bounds.append(text_record)
         layout_labels.append((layout_label, label_record, text_record))
@@ -4732,49 +5084,9 @@ def _build_layout_at_scale(
                 }
             )
 
-    for label, label_record, text_record in layout_labels:
-        x, y = label.dxf.insert.x, label.dxf.insert.y
-        for _ in range(len(device_bounds) + len(text_bounds) + 1):
-            label.dxf.insert = (x, y)
-            current_bounds = _entity_bounds(label)
-            collisions = [
-                bound["bounds"]
-                for bound in device_bounds
-                if _boxes_overlap(current_bounds, bound["bounds"])
-            ] + [
-                bound["bounds"]
-                for bound in text_bounds
-                if bound is not text_record
-                and _boxes_overlap(current_bounds, bound["bounds"])
-            ] + [
-                [
-                    min(wire["start"][0], wire["end"][0]) - 10.0,
-                    min(wire["start"][1], wire["end"][1]) - 10.0,
-                    max(wire["start"][0], wire["end"][0]) + 10.0,
-                    max(wire["start"][1], wire["end"][1]) + 10.0,
-                ]
-                for wire in wires
-                if _line_crosses_box(
-                    tuple(wire["start"]),
-                    tuple(wire["end"]),
-                    current_bounds,
-                )
-            ]
-            if not collisions:
-                text_record["bounds"] = list(current_bounds)
-                label_record["position"] = [round(x, 6), round(y, 6)]
-                break
-            x += max(
-                bounds[2]
-                - current_bounds[0]
-                + text_record["clearance_mm"]
-                for bounds in collisions
-            )
-        else:
-            raise LayoutError(
-                f"$.labels[{label_record['owner']}]: could not place the label "
-                "without overlapping a device or another label"
-            )
+    layout_label_owners = {
+        label_record["owner"] for _, label_record, _ in layout_labels
+    }
 
     # Transformer symbols are single shared devices; bay templates only provide ends.
     bay_items = {
@@ -5078,7 +5390,11 @@ def _build_layout_at_scale(
                         (
                             bound
                             for bound in text_bounds
-                            if _line_crosses_box(start, end, bound["bounds"])
+                            if not (
+                                bound.get("kind") == "layout_label"
+                                and bound.get("owner") in layout_label_owners
+                            )
+                            and _line_crosses_box(start, end, bound["bounds"])
                         ),
                         None,
                     )
@@ -5162,6 +5478,13 @@ def _build_layout_at_scale(
         transformer_label_height = text_height_model_mm
         clearance = plan["clearance"]
         transformer_bounds = device_bounds[-1]["bounds"]
+        transformer_owner_pitch = max(
+            label_owner_pitch(transformer["hv"]["voltage_level_id"]),
+            label_owner_pitch(transformer["lv"]["voltage_level_id"]),
+        )
+        max_label_distance = (
+            transformer_owner_pitch * _LABEL_OWNER_MAX_DISTANCE_PITCHES
+        )
         label_x = transformer_bounds[2] + clearance
         label_y = y - transformer_label_height / 2.0
         transformer_label = _add_wrapped_text(
@@ -5174,24 +5497,26 @@ def _build_layout_at_scale(
             },
             max_chars=label_max_chars,
         )
-        for _ in range(len(device_bounds) + len(text_bounds) + 1):
-            label_bounds = _entity_bounds(transformer_label)
-            collisions = [
-                bound["bounds"]
+        selected_label = None
+        for candidate_insert, _candidate_bounds, _distance in (
+            _label_candidate_positions(
+                transformer_label,
+                transformer_bounds,
+                max_label_distance,
+                clearance,
+            )
+        ):
+            transformer_label.dxf.insert = candidate_insert
+            current_bounds = _entity_bounds(transformer_label)
+            overlaps_device = any(
+                bound["owner"] != transformer["id"]
+                and _boxes_overlap(current_bounds, bound["bounds"])
                 for bound in device_bounds
-                if bound["owner"] != transformer["id"]
-                and _boxes_overlap(label_bounds, bound["bounds"])
-            ] + [
-                [
-                    other["x"] + other["symbol_bounds"][0],
-                    other["y"] + other["symbol_bounds"][1],
-                    other["x"] + other["symbol_bounds"][2],
-                    other["y"] + other["symbol_bounds"][3],
-                ]
-                for other in transformer_plans
-                if other["transformer"]["id"] != transformer["id"]
+            )
+            overlaps_planned_transformer = any(
+                other["transformer"]["id"] != transformer["id"]
                 and _boxes_overlap(
-                    label_bounds,
+                    current_bounds,
                     (
                         other["x"] + other["symbol_bounds"][0],
                         other["y"] + other["symbol_bounds"][1],
@@ -5199,36 +5524,39 @@ def _build_layout_at_scale(
                         other["y"] + other["symbol_bounds"][3],
                     ),
                 )
-            ] + [
-                bound["bounds"]
+                for other in transformer_plans
+            )
+            overlaps_text = any(
+                not (
+                    bound.get("kind") == "layout_label"
+                    and bound.get("owner") in layout_label_owners
+                )
+                and _boxes_overlap(current_bounds, bound["bounds"])
                 for bound in text_bounds
-                if _boxes_overlap(label_bounds, bound["bounds"])
-            ] + [
-                [
-                    min(wire["start"][0], wire["end"][0]),
-                    min(wire["start"][1], wire["end"][1]),
-                    max(wire["start"][0], wire["end"][0]),
-                    max(wire["start"][1], wire["end"][1]),
-                ]
-                for wire in wires
-                if _line_crosses_box(
+            )
+            crosses_wire = any(
+                _line_crosses_box(
                     tuple(wire["start"]),
                     tuple(wire["end"]),
-                    label_bounds,
+                    current_bounds,
                 )
-            ]
-            if not collisions:
-                break
-            label_x = max(
-                bounds[2] - label_bounds[0] + label_x + clearance
-                for bounds in collisions
+                for wire in wires
             )
-            transformer_label.dxf.insert = (label_x, label_y)
-        else:
+            if not (
+                overlaps_device
+                or overlaps_planned_transformer
+                or overlaps_text
+                or crosses_wire
+            ):
+                selected_label = candidate_insert
+                break
+        if selected_label is None:
             raise LayoutError(
                 f"$.transformers[{transformer_index - 1}].name: "
-                "could not place the label without overlap"
+                "could not place label without overlap within one bay pitch"
             )
+        label_x, label_y = selected_label
+        transformer_label.dxf.insert = selected_label
         label_bounds = _entity_bounds(transformer_label)
         labels.append(
             {
@@ -5237,8 +5565,11 @@ def _build_layout_at_scale(
                     transformer_label_text, label_max_chars
                 ),
                 "position": [round(label_x, 6), round(label_y, 6)],
+                "bounds": list(label_bounds),
                 "layer": "SLD_TEXT",
                 "owner": transformer["id"],
+                "owner_pitch_mm": round(transformer_owner_pitch, 6),
+                **_text_orientation(transformer_label),
             }
         )
         text_bounds.append(
@@ -5248,6 +5579,8 @@ def _build_layout_at_scale(
                 "bounds": list(label_bounds),
                 "height_mm": _text_height(transformer_label),
                 "clearance_mm": clearance,
+                "kind": "layout_label",
+                **_text_orientation(transformer_label),
             }
         )
         transformer_records.append(
@@ -5269,6 +5602,79 @@ def _build_layout_at_scale(
                 "same_section_column": plan["must_align"],
             }
         )
+
+    placed_label_bounds: list[list[float]] = []
+    static_text_bounds = [
+        item["bounds"]
+        for item in text_bounds
+        if not (
+            item.get("kind") == "layout_label"
+            and item.get("owner") in layout_label_owners
+        )
+    ]
+    for label, label_record, text_record in layout_labels:
+        owner = label_record["owner"]
+        owner_bounds = _owner_bounds(
+            {
+                "device_bounds": device_bounds,
+                "text_bounds": text_bounds,
+                "wires": wires,
+            },
+            owner,
+        )
+        if owner_bounds is None:
+            raise LayoutError(
+                f"$.labels[{owner}]: owner has no device or template-text bounds"
+            )
+        max_distance = (
+            label_record["owner_pitch_mm"]
+            * _LABEL_OWNER_MAX_DISTANCE_PITCHES
+        )
+        placed = False
+        for insert, candidate_bounds, distance in _label_candidate_positions(
+            label,
+            owner_bounds,
+            max_distance,
+            text_record["clearance_mm"],
+        ):
+            label.dxf.insert = insert
+            current_bounds = _entity_bounds(label)
+            if distance > max_distance + _EPSILON:
+                continue
+            if any(
+                _boxes_overlap(current_bounds, bound["bounds"])
+                for bound in device_bounds
+            ) or any(
+                _boxes_overlap(current_bounds, bounds)
+                for bounds in static_text_bounds + placed_label_bounds
+            ) or any(
+                _line_crosses_box(
+                    tuple(wire["start"]),
+                    tuple(wire["end"]),
+                    [
+                        current_bounds[0] - 10.0,
+                        current_bounds[1] - 10.0,
+                        current_bounds[2] + 10.0,
+                        current_bounds[3] + 10.0,
+                    ],
+                )
+                for wire in wires
+            ):
+                continue
+            label_record["position"] = [
+                round(float(label.dxf.insert.x), 6),
+                round(float(label.dxf.insert.y), 6),
+            ]
+            label_record["bounds"] = list(current_bounds)
+            text_record["bounds"] = list(current_bounds)
+            placed_label_bounds.append(list(current_bounds))
+            placed = True
+            break
+        if not placed:
+            raise _ScaleDependentLayoutError(
+                f"$.labels[{owner}]: no collision-free position exists within "
+                f"{max_distance:.3f} mm (one owner-level bay pitch)"
+            )
 
     current_geometry_x = [
         coordinate
@@ -5296,20 +5702,39 @@ def _build_layout_at_scale(
             "insert": draft_insert,
         },
     )
+    station_owner_pitch = max(
+        (
+            pitch
+            for pitch in bay_slot_pitches.values()
+        ),
+        default=max(
+            (
+                height * _SPACING_TARGETS["bay_column_pitch"]
+                for height in breaker_height_by_level.values()
+            ),
+            default=0.0,
+        ),
+    )
+    draft_bounds = list(_entity_bounds(draft_text))
     labels.append(
         {
             "text": "DRAFT",
             "position": [round(draft_insert[0], 6), round(draft_insert[1], 6)],
+            "bounds": draft_bounds,
             "layer": "SLD_TBD",
             "owner": "station",
+            "owner_pitch_mm": round(station_owner_pitch, 6),
+            **_text_orientation(draft_text),
         }
     )
     text_bounds.append(
         {
             "owner": "station",
             "text": "DRAFT",
-            "bounds": list(_entity_bounds(draft_text)),
+            "bounds": draft_bounds,
             "height_mm": _text_height(draft_text),
+            "kind": "layout_label",
+            **_text_orientation(draft_text),
         }
     )
 
@@ -5424,6 +5849,14 @@ def _build_layout_at_scale(
     layout_data["checks"] = {
         key: value["passed"] for key, value in checks.items()
     }
+    quality_result = checks["quality_metrics"]["metrics"]
+    for key in (
+        "drawing_bounds_mm",
+        "drawing_content_bounds_mm",
+        "drawing_margin_mm",
+    ):
+        if key in quality_result:
+            layout_data[key] = quality_result[key]
     report_errors = [
         f"{check_name}: {error}"
         for check_name, result in checks.items()
@@ -5577,7 +6010,13 @@ def generate_layout(
         json.dumps(layout_data, indent=2, sort_keys=True, ensure_ascii=True) + "\n",
         encoding="utf-8",
     )
-    svg_path.write_text(_render_svg(doc), encoding="utf-8")
+    svg_path.write_text(
+        _render_svg(
+            doc,
+            report["quality_metrics"].get("drawing_margin_mm", 20.0),
+        ),
+        encoding="utf-8",
+    )
     report_path.write_text(
         json.dumps(report, indent=2, sort_keys=True, ensure_ascii=True) + "\n",
         encoding="utf-8",

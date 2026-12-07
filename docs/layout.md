@@ -128,7 +128,7 @@ belong in the Python layout code.
   and unique orthogonal wire crossings. Length is the sum of segment lengths.
   The enforced footprint-envelope empty-space ratio is one minus the union
   area of each device/bay's complete footprint (symbols, labels, and owned
-  wires) divided by the full drawing-bounds area. A separate
+  wires) divided by the unpadded content-bounds area. A separate
   `symbol_text_empty_space_ratio` reports the symbol-and-text-only diagnostic.
   Crossings count intersections in the interiors of perpendicular wire
   segments.
@@ -162,6 +162,20 @@ belong in the Python layout code.
   sections. The checks also enforce the
   ±30% spacing bands unless the report documents a larger geometry-fit
   requirement.
+- `label_near_owner` measures the shortest gap between each label's bounds and
+  its owner's geometry. The maximum permitted gap is one bay pitch for that
+  owner level; the report lists each distance and the maximum observed value.
+  Labels are placed in available positions around their owner rather than
+  being shifted an unbounded distance to clear other text.
+- `text_orientation` rejects mirrored text and text whose effective rotation
+  is upside down; serialized text rotations are normalized to the readable
+  range from -90° through 90°. This also keeps template text upright when its
+  containing bay is rotated 180°.
+- `drawing_bounds_include_labels` checks every station label and template-text
+  extent against the drawing bounds and requires a margin on all four sides.
+  The margin is the largest of 20 mm, twice the tallest model-space text, and
+  1% of the content width or height. The SVG uses these same padded bounds, so
+  rightmost labels are not clipped at the page edge.
 - The report includes drawing bounds, selected scale, text and breaker symbol
 heights on paper, drawing dimensions on paper, and longest-label text before
 and after wrapping. Defaults are 654 × 558 mm;

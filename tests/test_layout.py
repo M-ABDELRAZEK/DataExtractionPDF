@@ -781,6 +781,75 @@ def test_quality_metrics_are_present_and_enforce_the_required_limits(tmp_path):
     assert metrics["wire_length_distribution_H"]["median"] >= 0
     assert metrics["wire_length_distribution_H"]["p90"] >= 0
     assert metrics["wire_length_distribution_H"]["max"] >= 0
+    assert report["checks"]["text_orientation"]["passed"]
+    assert report["checks"]["label_near_owner"]["passed"]
+
+
+def test_transformer_template_text_is_upright_and_unmirrored(tmp_path):
+    model = _transformer_station()
+    model_path = _write_station(tmp_path, model)
+    layout_path, _, report_path = generate_layout(model_path, tmp_path / "layout")
+    layout = json.loads(layout_path.read_text(encoding="utf-8"))
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    text_records = layout["text_bounds"]
+    assert report["checks"]["text_orientation"]["passed"]
+    assert text_records
+    assert all(-90.0 <= item["rotation_degrees"] <= 90.0 for item in text_records)
+    assert all(not item["mirrored"] for item in text_records)
+    assert all(not item["upside_down"] for item in text_records)
+    transformer_texts = [
+        item for item in text_records if item["text"] == "TRANSFORMER"
+    ]
+    assert transformer_texts
+    assert any("lv" in item["owner"] for item in transformer_texts)
+    assert all(item["rotation_degrees"] == pytest.approx(0.0) for item in transformer_texts)
+
+
+def test_dense_station_labels_stay_within_one_bay_pitch_of_owner(tmp_path):
+    model = _dense_double_bus_station()
+    model_path = _write_station(tmp_path, model)
+    layout, _, report = _build(model, model_path)
+
+    check = report["checks"]["label_near_owner"]
+    assert check["passed"], check["errors"]
+    assert check["max_observed_distance_mm"] <= check["max_allowed_distance_mm"]
+    outgoing_labels = [
+        item
+        for item in check["labels"]
+        if item["owner"] == "synthetic-outgoing-SS1-1"
+    ]
+    assert outgoing_labels
+    assert all(
+        item["distance_mm"] <= item["maximum_distance_mm"]
+        for item in outgoing_labels
+    )
+    assert all(layout["checks"].values())
+
+
+def test_drawing_bounds_enclose_text_with_a_clear_margin(tmp_path):
+    model_path = _write_station(tmp_path, _dense_double_bus_station())
+    layout, _, report = _build(
+        load_station_model(model_path),
+        model_path,
+    )
+    metrics = report["quality_metrics"]
+    drawing_bounds = layout["drawing_bounds_mm"]
+    content_bounds = layout["drawing_content_bounds_mm"]
+    margin = layout["drawing_margin_mm"]
+
+    assert report["checks"]["drawing_bounds_include_labels"]["passed"]
+    assert metrics["drawing_bounds_mm"] == drawing_bounds
+    assert metrics["drawing_margin_mm"] == margin
+    assert margin > 0.0
+    for text in layout["text_bounds"]:
+        bounds = text["bounds"]
+        assert bounds[0] - drawing_bounds[0] >= margin - 1e-6
+        assert bounds[1] - drawing_bounds[1] >= margin - 1e-6
+        assert drawing_bounds[2] - bounds[2] >= margin - 1e-6
+        assert drawing_bounds[3] - bounds[3] >= margin - 1e-6
+    assert content_bounds[0] > drawing_bounds[0]
+    assert content_bounds[2] < drawing_bounds[2]
 
 
 def test_auto_scale_fits_at_largest_standard_scale_and_keeps_text_readable(tmp_path):
@@ -825,7 +894,7 @@ def test_auto_scale_stops_at_one_to_ten_when_sheet_is_too_small(tmp_path):
     )
 
 
-def test_sheet_pressure_relaxes_pitch_only_to_geometry_clearance(tmp_path):
+def test_dense_station_fits_without_unneeded_compact_spacing(tmp_path):
     model = _dense_double_bus_station()
     model_path = _write_station(tmp_path, model)
 
@@ -834,14 +903,12 @@ def test_sheet_pressure_relaxes_pitch_only_to_geometry_clearance(tmp_path):
     )
 
     assert report["status"] == "passed"
-    assert layout["compact_spacing"]
+    assert not layout["compact_spacing"]
     assert report["quality_metrics"]["sheet_fits"]
+    assert report["checks"]["label_near_owner"]["passed"]
     assert all(layout["checks"].values())
-    assert any(
-        record["ratio"] < record["target_ratio"] * 0.7
-        for record in layout["positions"]["bay_slot_spacing"].values()
-    )
     for record in layout["positions"]["bay_slot_spacing"].values():
+        assert record["ratio"] >= record["target_ratio"] * 0.7 - 1e-6
         for pair in record["adjacent_clearance_checks"]:
             assert pair["actual_mm"] >= pair["geometric_minimum_mm"] - 1e-6
 
@@ -1063,9 +1130,20 @@ def test_svg_page_uses_drawing_bounds_not_a4(tmp_path):
     svg = svg_path.read_text(encoding="utf-8")
     width = float(re.search(r'width="([\d.]+)mm"', svg).group(1))
     height = float(re.search(r'height="([\d.]+)mm"', svg).group(1))
+    layout = json.loads(
+        (tmp_path / "layout" / "layout.json").read_text(encoding="utf-8")
+    )
+    report = json.loads(
+        (tmp_path / "layout" / "layout-report.json").read_text(encoding="utf-8")
+    )
 
     assert width > 297.0
     assert height > 210.0
+    drawing_width = report["quality_metrics"]["drawing_width_mm"]
+    drawing_height = report["quality_metrics"]["drawing_height_mm"]
+    assert drawing_width <= width <= drawing_width * 1.01
+    assert drawing_height <= height <= drawing_height * 1.01
+    assert layout["drawing_margin_mm"] > 0.0
 
 
 def test_usable_area_parameter_controls_paper_fit_metrics(tmp_path):
@@ -1207,6 +1285,22 @@ def test_fixed_seed_random_double_bus_stations_pass_or_report_unsupported(tmp_pa
         )
         supported_count += 1
         assert all(layout["checks"].values()), f"seed {seed}: {layout['checks']}"
+        assert report["checks"]["label_near_owner"]["passed"], (
+            f"seed {seed}: {report['checks']['label_near_owner']['errors']}"
+        )
+        assert report["checks"]["text_orientation"]["passed"], (
+            f"seed {seed}: {report['checks']['text_orientation']['errors']}"
+        )
+        assert report["checks"]["drawing_bounds_include_labels"]["passed"], (
+            f"seed {seed}: "
+            f"{report['checks']['drawing_bounds_include_labels']['errors']}"
+        )
+        assert all(
+            not text["mirrored"]
+            and not text["upside_down"]
+            and -90.0 <= text["rotation_degrees"] <= 90.0
+            for text in layout["text_bounds"]
+        ), f"seed {seed}: a text entity is not upright"
         metrics = report["quality_metrics"]
         assert metrics["text_height_paper_mm"] == pytest.approx(2.0)
         assert metrics["smallest_text_paper_height_mm"] >= 2.0
