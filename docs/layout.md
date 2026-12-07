@@ -6,7 +6,7 @@ project profile, then creates a deterministic, orthogonal layout. It does not
 read PDFs, call an API, write DXF/DWG, or integrate with the GUI.
 
 All coordinates and dimensions are millimetres. `layout.json` uses schema
-version `1`; the generated SVG is a visual preview, and `layout-report.json`
+version `2`; the generated SVG is a visual preview, and `layout-report.json`
 records the geometry checks performed on every run. Example:
 
 ```powershell
@@ -41,6 +41,14 @@ The output directory contains:
 - `layout-preview.svg`: rendered drawing preview.
 - `layout-report.json`: pass/fail status, summary, errors, check results, and
   any layout reordering, plus quality metrics.
+
+Schema version 2 is additive: it retains all version 1 fields and does not
+change layout geometry. `text_bounds` now includes DXF render metadata (entity
+type, insertion point, layer, style, raw text, and applicable text formatting),
+`junctions` includes each filled dot's radius, transformer records include their
+rotation, and `template_entities` contains the template-only marker and outline
+primitives not otherwise represented by device, wire, junction, or text
+records. The JSON remains deterministic for identical inputs.
 
 The CLI validates the input model and resolves every template before layout.
 Missing or unsupported template data is reported with the relevant model field;

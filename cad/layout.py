@@ -170,6 +170,146 @@ def _text_content(entity: Any) -> str:
     )
 
 
+def _text_render_metadata(entity: Any, insert: Point) -> dict[str, Any]:
+    metadata: dict[str, Any] = {
+        "entity_type": entity.dxftype(),
+        "insert": [round(float(insert[0]), 6), round(float(insert[1]), 6)],
+        "layer": str(entity.dxf.layer),
+        "style": str(entity.dxf.get("style", "Standard")),
+        "raw_text": (
+            str(entity.text)
+            if entity.dxftype() == "MTEXT"
+            else str(entity.dxf.text)
+        ),
+    }
+    if entity.dxftype() == "MTEXT":
+        metadata.update(
+            {
+                "width_mm": round(float(entity.dxf.width), 6),
+                "attachment_point": int(entity.dxf.attachment_point),
+                "line_spacing_factor": round(
+                    float(entity.dxf.get("line_spacing_factor", 1.0)), 6
+                ),
+                "line_spacing_style": int(
+                    entity.dxf.get("line_spacing_style", 1)
+                ),
+            }
+        )
+    else:
+        metadata.update(
+            {
+                "width_factor": round(
+                    float(entity.dxf.get("width", 1.0)), 6
+                ),
+                "oblique_degrees": round(
+                    float(entity.dxf.get("oblique", 0.0)), 6
+                ),
+                "text_generation_flag": int(
+                    entity.dxf.get("text_generation_flag", 0)
+                ),
+                "halign": int(entity.dxf.get("halign", 0)),
+                "valign": int(entity.dxf.get("valign", 0)),
+            }
+        )
+        if entity.dxf.hasattr("align_point"):
+            point = entity.dxf.align_point
+            metadata["align_point"] = [
+                round(float(point.x), 6),
+                round(float(point.y), 6),
+            ]
+    return metadata
+
+
+def _template_render_entities(
+    layout_data: dict[str, Any],
+    doc: ezdxf.EzDxf,
+) -> list[dict[str, Any]]:
+    entities: list[dict[str, Any]] = []
+    modelspace = doc.modelspace()
+    for placement in layout_data.get("device_placements", []):
+        block_name = placement["block_name"]
+        blockref = next(
+            (
+                entity
+                for entity in modelspace.query("INSERT")
+                if entity.dxf.name == block_name
+            ),
+            None,
+        )
+        if blockref is None:
+            raise LayoutError(
+                f"{placement['id']}: missing rendered template block {block_name!r}"
+            )
+        for entity in blockref.virtual_entities():
+            entity_type = entity.dxftype()
+            layer = str(entity.dxf.layer)
+            if entity_type in {"INSERT", "TEXT", "MTEXT"}:
+                continue
+            if entity_type == "LINE" and layer == "SLD_WIRES":
+                continue
+            if entity_type == "HATCH" and layer == "SLD_TAPS":
+                continue
+            if entity_type == "POINT" and layer == "SLD_TAPS":
+                continue
+            record: dict[str, Any] = {
+                "owner": placement["id"],
+                "type": entity_type,
+                "layer": layer,
+                "linetype": str(entity.dxf.get("linetype", "BYLAYER")),
+                "linetype_scale": round(
+                    float(entity.dxf.get("ltscale", 1.0)), 6
+                ),
+                "color": int(entity.dxf.get("color", 256)),
+                "lineweight": int(entity.dxf.get("lineweight", -1)),
+            }
+            if entity_type == "POINT":
+                location = entity.dxf.location
+                record["position"] = [
+                    round(float(location.x), 6),
+                    round(float(location.y), 6),
+                ]
+            elif entity_type == "LINE":
+                record["start"] = [
+                    round(float(entity.dxf.start.x), 6),
+                    round(float(entity.dxf.start.y), 6),
+                ]
+                record["end"] = [
+                    round(float(entity.dxf.end.x), 6),
+                    round(float(entity.dxf.end.y), 6),
+                ]
+            elif entity_type == "LWPOLYLINE":
+                record["vertices"] = [
+                    [round(float(value), 6) for value in vertex]
+                    for vertex in entity.get_points("xyseb")
+                ]
+                record["closed"] = bool(entity.closed)
+            elif entity_type == "CIRCLE":
+                center = entity.dxf.center
+                record["center"] = [
+                    round(float(center.x), 6),
+                    round(float(center.y), 6),
+                ]
+                record["radius"] = round(float(entity.dxf.radius), 6)
+            elif entity_type == "ARC":
+                center = entity.dxf.center
+                record["center"] = [
+                    round(float(center.x), 6),
+                    round(float(center.y), 6),
+                ]
+                record["radius"] = round(float(entity.dxf.radius), 6)
+                record["start_angle"] = round(
+                    float(entity.dxf.start_angle), 6
+                )
+                record["end_angle"] = round(float(entity.dxf.end_angle), 6)
+            else:
+                raise LayoutError(
+                    f"{placement['id']}: unsupported template render entity "
+                    f"{entity_type!r}"
+                )
+            entities.append(record)
+    return entities
+
+
 def _wrapped_label_width(text: str, height_mm: float, max_chars: int) -> float:
     return max(
         (_label_width(line, height_mm) for line in _wrap_label_lines(text, max_chars)),
@@ -4775,6 +4915,12 @@ def _build_layout_at_scale(
                 }
             )
         for text in _text_entities(geometry.document.modelspace()):
+            local_insert = text.dxf.insert
+            world_insert = _world(
+                (float(local_insert.x), float(local_insert.y)),
+                insert,
+                angle,
+            )
             text_bounds.append(
                 {
                     "owner": item_id,
@@ -4783,6 +4929,7 @@ def _build_layout_at_scale(
                     "height_mm": _text_height(text),
                     "kind": "template",
                     **_text_orientation(text, angle),
+                    **_text_render_metadata(text, world_insert),
                 }
             )
         for marker in geometry.document.modelspace().query("POINT[layer=='SLD_EXTERNAL']"):
@@ -4891,6 +5038,13 @@ def _build_layout_at_scale(
             "clearance_mm": clearance_by_level[level["id"]],
             "kind": "layout_label",
             **_text_orientation(layout_label),
+            **_text_render_metadata(
+                layout_label,
+                (
+                    float(layout_label.dxf.insert.x),
+                    float(layout_label.dxf.insert.y),
+                ),
+            ),
         }
         text_bounds.append(text_record)
         layout_labels.append((layout_label, label_record, text_record))
@@ -5025,6 +5179,7 @@ def _build_layout_at_scale(
                         "position": [target_key[0], target_key[1]],
                         "kind": "bus_connection",
                         "filled": True,
+                        "radius_mm": 6.0,
                     }
                 )
         for (start, end) in _source_segments(geometry):
@@ -5061,6 +5216,7 @@ def _build_layout_at_scale(
                     "position": [round(marker_world[0], 6), round(marker_world[1], 6)],
                     "kind": "tap",
                     "filled": True,
+                    "radius_mm": 1.8,
                 }
             )
         for tap in geometry.document.modelspace().query("HATCH[layer=='SLD_TAPS']"):
@@ -5081,6 +5237,7 @@ def _build_layout_at_scale(
                     "position": tap_key,
                     "kind": "tap",
                     "filled": True,
+                    "radius_mm": 1.8,
                 }
             )
 
@@ -5581,6 +5738,13 @@ def _build_layout_at_scale(
                 "clearance_mm": clearance,
                 "kind": "layout_label",
                 **_text_orientation(transformer_label),
+                **_text_render_metadata(
+                    transformer_label,
+                    (
+                        float(transformer_label.dxf.insert.x),
+                        float(transformer_label.dxf.insert.y),
+                    ),
+                ),
             }
         )
         transformer_records.append(
@@ -5590,6 +5754,7 @@ def _build_layout_at_scale(
                 "name": transformer.get("name") or transformer["id"],
                 "symbol": symbol,
                 "position": [round(x, 6), round(y, 6)],
+                "rotation": angle,
                 "voltage_levels": {
                     "hv": transformer["hv"]["voltage_level_id"],
                     "lv": transformer["lv"]["voltage_level_id"],
@@ -5667,6 +5832,10 @@ def _build_layout_at_scale(
             ]
             label_record["bounds"] = list(current_bounds)
             text_record["bounds"] = list(current_bounds)
+            text_record["insert"] = [
+                round(float(label.dxf.insert.x), 6),
+                round(float(label.dxf.insert.y), 6),
+            ]
             placed_label_bounds.append(list(current_bounds))
             placed = True
             break
@@ -5735,12 +5904,13 @@ def _build_layout_at_scale(
             "height_mm": _text_height(draft_text),
             "kind": "layout_label",
             **_text_orientation(draft_text),
+            **_text_render_metadata(draft_text, draft_insert),
         }
     )
 
     wires = _merge_collinear_wires(wires)
     layout_data = {
-        "schema_version": 1,
+        "schema_version": 2,
         "units": "mm",
         "station_name": model.get("name") or "DRAFT",
         "scale": _format_scale(scale_denominator),
@@ -5820,6 +5990,12 @@ def _build_layout_at_scale(
         "marker_points": marker_points,
         "device_bounds": device_bounds,
         "text_bounds": text_bounds,
+        "template_entities": _template_render_entities(
+            {
+                "device_placements": placements,
+            },
+            doc,
+        ),
         "model_counts": {
             "voltage_levels": len(model["voltage_levels"]),
             "busbars": sum(len(level["busbars"]) for level in model["voltage_levels"]),

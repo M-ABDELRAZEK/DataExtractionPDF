@@ -1647,6 +1647,41 @@ def test_future_bay_devices_and_wires_are_dashed_and_keep_their_slot(tmp_path):
     )
 
 
+def test_layout_v2_contains_additive_dxf_render_metadata(tmp_path):
+    model = _single_outgoing_model()
+    model["voltage_levels"][0]["bays"][0]["status"] = "future"
+    model_path = _write_station(tmp_path, model)
+
+    layout, _, report = _build(model, model_path)
+
+    assert layout["schema_version"] == 2
+    assert report["status"] == "passed"
+    assert all(
+        all(
+            key in text
+            for key in (
+                "entity_type",
+                "insert",
+                "layer",
+                "raw_text",
+                "style",
+            )
+        )
+        for text in layout["text_bounds"]
+    )
+    assert all(
+        junction["radius_mm"] > 0.0
+        for junction in layout["junctions"]
+    )
+    assert any(
+        entity["type"] == "POINT" for entity in layout["template_entities"]
+    )
+    assert all(
+        entity["type"] in {"POINT", "LWPOLYLINE", "LINE", "CIRCLE", "ARC"}
+        for entity in layout["template_entities"]
+    )
+
+
 def test_saved_layout_preview_contains_model_devices_and_is_deterministic(tmp_path):
     model = _single_outgoing_model(bay_count=3)
     model_path = _write_station(tmp_path, model)
