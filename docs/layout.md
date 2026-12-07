@@ -18,12 +18,13 @@ python -m cad.layout examples/station-multilevel.json --out output/layout --scal
 Auto selects the largest fitting scale, but never reduces beyond 1:10. If the
 drawing does not fit at 1:10, layout fails with
 `sheet is too small for this station`; explicit scales beyond 1:10 are rejected.
-`--text-height-paper-mm` sets paper text height (default 2.5 mm; minimum 2.0 mm),
-and `--label-max-chars` sets the wrap width (default 14). Auto fails with
+`--text-height-paper-mm` sets paper text height (default 2.0 mm; minimum 2.0 mm),
+and `--label-max-chars` sets the wrap width (default 10). Auto fails with
 `sheet is too small for this station` if no supported scale fits. Explicit
-scales may use a larger reduction. The breaker size is reported, with a warning
-below 4 mm; text below 2 mm remains a hard failure. Symbols remain at full model
-size.
+scales are also limited to the supported list through 1:10 and fail if the
+drawing does not fit at the requested scale. The breaker size is reported, with
+a warning below 4 mm; text below 2 mm remains a hard failure. Symbols remain
+at full model size.
 
 The output directory contains:
 
@@ -135,35 +136,30 @@ belong in the Python layout code.
   zero bends when paired HV/LV bays occupy the same section column, and a
   footprint-envelope empty-space ratio of at most 0.85. The report provides
   per-bay wire-length median, p90, and maximum in breaker-height units (`H`),
-  both overall and by routing class. The ordinary-bay cap is 55H, based on the
-  supplied 47H real-model measurement plus about 15% margin. With paper-sized
-  2.5 mm text and geometry-driven spacing, the dense synthetic and read-only
-  model currently measure 52.92H at maximum, still below that cap.
-  Adjacent `misaligned_selector_bank` bays have a 205H cap; the transformer-
-  rich synthetic seed 1 measured 176.90H, so this allows about 16% margin.
-  `non_adjacent_selector_bank` bays (connections span at least one intervening
-  section) have a separate 330H cap. The transformer-rich synthetic seed 11
-  measured 285.86H, giving about 15% margin. Moving these bays toward the
-  midpoint of their taps caused device/text overlaps in seeds 1 and 11, so
-  their original section anchoring is retained; no connection or column order
-  is changed to shorten the route.
-  Across 200 fixed-seed attempts, 195 layouts completed; among 877 measured
-  bay routes the overall median was 13.93H, p90 52.92H, and maximum 145.28H.
-  The ordinary class (848 routes) had median 13.93H, p90 and maximum 52.92H.
-  The 29 section-misaligned routes had median 113.28H, p90 133.28H, and
-  maximum 145.28H; a separate adjacent-section regression measured 148.67H.
-  At 1:10, the dense synthetic and read-only model had eight ordinary bays
-  above 50H: four overhead-line bays (52.92H), two transformer-HV bays
-  (52.55H), and two cable-line bays (50.47H). In the 200-seed corpus, all
-  ordinary bays above 50H were overhead/cable lines; the misaligned cases are
-  longer because their two selector branches must preserve connections to
-  different section indices. Wire length includes the template conductor and
-  the routed bus/transformer connection, so these measurements are layout
-  geometry, not electrical cable lengths.
-  These are geometric sanity limits, not electrical design limits. A
-  deliberate detour beyond the applicable cap fails the quality check. The
-  same corpus had 5 field-specific unsupported selector routes, which are
-  reported rather than drawn incorrectly. The checks also enforce the
+  both overall and by routing class. Every bay uses the geometry-based cap
+  `55H + 1.25 × horizontal connection span in H`; the 55H ordinary budget
+  retains about 15% margin over the supplied 47H real-model observation, while
+  the added span term accounts for the required lateral run between declared
+  bus connection points. This avoids fixed, section-width-dependent allowances
+  for misaligned bays. The report includes each bay's span, cap, and actual/cap
+  ratio. A deliberate detour beyond its calculated cap fails the quality check.
+  Wire length includes the template conductor and routed bus/transformer
+  connection, so these are layout-geometry limits, not electrical cable lengths.
+  Across all 200 fixed-seed synthetic stations, every layout passed. Across
+  903 bay routes, actual length had median 11.61H, p90 46.99H, and maximum
+  115.31H. Ordinary routes had median 11.61H, p90 and maximum 46.99H; adjacent
+  misaligned routes had median 80.03H, p90 88.50H, and maximum 95.18H; routes
+  spanning non-adjacent sections had median 92.00H, p90 and maximum 115.31H.
+  The overall actual/cap ratio had median 0.2111, p90 0.8544, and maximum
+  0.8701. The ordinary and selector-bank class maxima were 0.8544, 0.8701, and
+  0.8499 respectively. The 39 routes above 50H were selector-bank line bays:
+  15 adjacent overhead, 15 adjacent cable, 2 non-adjacent overhead, and 7
+  non-adjacent cable routes. Their extra length preserves declared connections
+  to different section indices; the dynamic span term bounds those routes
+  without altering topology or column order. No seed was unsupported.
+  The same corpus had no field-specific unsupported selector routes after
+  busbar connection targets were moved to clear points within their declared
+  sections. The checks also enforce the
   ±30% spacing bands unless the report documents a larger geometry-fit
   requirement.
 - The report includes drawing bounds, selected scale, text and breaker symbol
