@@ -8,6 +8,7 @@ import pytest
 
 from cad.draw import (
     DrawingError,
+    _entity_text,
     _snapshot_template,
     _validate_document,
     generate_drawing,
@@ -43,10 +44,12 @@ def _synthetic_template(path: Path, version: str = "R2018") -> Path:
         [(9.9, 9.9), (663.9, 9.9), (663.9, 567.9), (9.9, 567.9)],
         close=True,
     )
+    titleblock.add_line((665.0, 185.0), (810.0, 185.0))
+    titleblock.add_line((665.0, 210.0), (810.0, 210.0))
     titleblock.add_attdef(
         "PROJECT_TITLE",
         insert=(670.0, 200.0),
-        text="",
+        text="Project Title here",
         height=3.0,
         dxfattribs={"prompt": "Project title"},
     )
@@ -69,6 +72,14 @@ def _synthetic_template(path: Path, version: str = "R2018") -> Path:
         "",
         insert=(670.0, 190.0),
         dxfattribs={"height": 3.0},
+    )
+    layout.add_text(
+        "Project Title here",
+        dxfattribs={
+            "insert": (670.0, 200.0),
+            "height": 3.0,
+            "layer": "0",
+        },
     )
     for _ in range(3):
         layout.add_entity(factory.new("OLE2FRAME", {"layer": "0"}))
@@ -159,6 +170,45 @@ def _assert_sld_output_is_bylayer_black(doc, report: dict) -> None:
             assert entity.dxf.get("color", 256) in {0, 256}
 
 
+def _template_title_cell_width(template_dxf: Path) -> float:
+    doc = ezdxf.readfile(template_dxf)
+    horizontal_lines = []
+    for line in doc.blocks["TITLEBLOCK_A1"].query("LINE"):
+        start = line.dxf.start
+        end = line.dxf.end
+        if abs(start.y - end.y) < 1e-6 and min(start.x, end.x) <= 670.0 <= max(
+            start.x, end.x
+        ):
+            horizontal_lines.append(
+                (float(start.y), min(start.x, end.x), max(start.x, end.x))
+            )
+    below = max(line for line in horizontal_lines if line[0] < 200.0)
+    above = min(line for line in horizontal_lines if line[0] > 200.0)
+    return min(below[2], above[2]) - max(below[1], above[1])
+
+
+def _paper_project_title_entities(doc, title: str):
+    entities = []
+    for layout in doc.layouts:
+        if layout.name.casefold() == "model":
+            continue
+        entities.extend(
+            entity
+            for entity in layout.query("TEXT")
+            if entity.dxf.text == title
+        )
+        entities.extend(
+            entity for entity in layout.query("MTEXT") if entity.text == title
+        )
+        entities.extend(
+            attrib
+            for insert in layout.query("INSERT")
+            for attrib in insert.attribs
+            if attrib.dxf.text == title and not (int(attrib.dxf.flags) & 1)
+        )
+    return entities
+
+
 @pytest.mark.parametrize(
     ("model", "scale", "sheet_fit"),
     [
@@ -190,11 +240,16 @@ def test_writes_valid_dxf_for_station_topologies(
     assert report["status"] == "passed"
     assert report["validation"]["audit_errors"] == 0
     assert report["validation"]["template_entity_counts_by_type"]["OLE2FRAME"] == 3
-    assert report["project_title"] == model["name"]
+    assert report["project_title"] is None
+    assert report["project_title_filled"] is False
     assert report["unfilled_titleblock_fields"] == [
         {"tag": "DRAWING_NO", "label": "Drawing number"}
     ]
     reopened = ezdxf.readfile(drawing_path)
+    assert any(
+        entity.dxf.text == "Project Title here"
+        for entity in reopened.layouts.get("Layout1").query("TEXT")
+    )
     assert reopened.dxfversion == "AC1032"
     layout_data = json.loads(
         (report_path.parent / "layout" / "layout.json").read_text(
@@ -328,8 +383,8 @@ def test_debug_draw_marks_failed_layout(tmp_path, template_dxf):
     assert report["not_for_issue"] is True
     reopened = ezdxf.readfile(drawing_path)
     assert any(
-        "DIAGNOSTIC DRAWING" in entity.dxf.text
-        for entity in reopened.layouts.get("Layout1").query("TEXT")
+        "DIAGNOSTIC DRAWING" in entity.text
+        for entity in reopened.layouts.get("Layout1").query("MTEXT")
     )
 
 
@@ -356,10 +411,10 @@ def test_report_mode_uses_preview_scale_for_nonfitting_sheet(tmp_path, template_
     )
     _assert_viewport_contains_drawing(report, layout_data)
     title_text = [
-        entity.dxf.text
+        entity.text
         for entity in ezdxf.readfile(drawing_path)
         .layouts.get("Layout1")
-        .query("TEXT")
+        .query("MTEXT")
     ]
     assert any(
         f"PREVIEW SCALE {report['viewport_scale']['scale']}" in text
@@ -378,6 +433,113 @@ def test_report_mode_uses_preview_scale_for_nonfitting_sheet(tmp_path, template_
     assert saved_report["viewport"]["paper_size_mm"] == pytest.approx(
         [644.0, 548.0]
     )
+    status_text = next(
+        entity
+        for entity in ezdxf.readfile(drawing_path)
+        .layouts.get("Layout1")
+        .query("MTEXT[layer=='SLD_TBD']")
+        if "NOT FITTING THE SHEET" in entity.text
+    )
+    cell_width = _template_title_cell_width(template_dxf)
+    status_lines = status_text.text.split("\\P")
+    assert 2 <= len(status_lines) <= 3
+    assert all(
+        len(line) * status_text.dxf.char_height * 0.6 <= cell_width
+        for line in status_lines
+    )
+    assert report["title_status_layout"]["cell_width_mm"] == pytest.approx(
+        cell_width
+    )
+
+
+def test_replaces_project_title_without_duplicate_or_overflow(
+    tmp_path,
+    template_dxf,
+):
+    title = (
+        "SHOAIBA SUBSTATION EXTENSION PHASE THREE NORTH SWITCHYARD "
+        "REPLACEMENT PROJECT"
+    )
+    source = ezdxf.readfile(template_dxf)
+    original = next(
+        entity
+        for entity in source.layouts.get("Layout1").query("TEXT")
+        if entity.dxf.text == "Project Title here"
+    )
+    original_attributes = original.dxf.all_existing_dxf_attribs()
+
+    drawing_path, _, report = _draw(
+        tmp_path,
+        template_dxf,
+        _single_outgoing_model(),
+        scale="1:10",
+        project_title=title,
+    )
+    drawing = ezdxf.readfile(drawing_path)
+    cell_width = _template_title_cell_width(template_dxf)
+    visible_titles = _paper_project_title_entities(drawing, title)
+    static_title = next(
+        entity
+        for entity in drawing.layouts.get("Layout1").query("TEXT")
+        if entity.dxf.handle == original.dxf.handle
+    )
+    title_attribute = next(
+        attrib
+        for insert in drawing.layouts.get("Layout1").query("INSERT")
+        if insert.dxf.name == "TITLEBLOCK_A1"
+        for attrib in insert.attribs
+        if attrib.dxf.tag == "PROJECT_TITLE"
+    )
+
+    assert len(visible_titles) == 1
+    assert static_title.dxf.text == title
+    assert title_attribute.dxf.text == title
+    assert int(title_attribute.dxf.flags) & 1
+    for key in ("insert", "height", "layer", "style", "halign", "valign"):
+        if key in original_attributes:
+            assert static_title.dxf.get(key) == original_attributes[key]
+    assert (
+        len(title) * static_title.dxf.height * 0.6 * static_title.dxf.width
+        <= cell_width
+    )
+    assert all(
+        "Project Title here" not in _entity_text(entity)
+        for layout in drawing.layouts
+        if layout.name.casefold() != "model"
+        for entity in layout.query("TEXT MTEXT")
+    )
+    assert all(
+        "Project Title here" not in _entity_text(entity)
+        for block in drawing.blocks
+        for entity in block.query("TEXT MTEXT ATTDEF")
+    )
+    assert report["project_title_filled"] is True
+    assert report["validation"]["visible_project_title_count"] == 1
+    assert report["validation"]["template_default_title_count"] == 0
+    assert {
+        "type": "TEXT",
+        "handle": original.dxf.handle,
+    } in report["template_title_entity"]
+
+
+def test_omitting_project_title_preserves_template_default(
+    tmp_path,
+    template_dxf,
+):
+    drawing_path, _, report = _draw(
+        tmp_path,
+        template_dxf,
+        _single_outgoing_model(),
+        scale="1:10",
+    )
+    drawing = ezdxf.readfile(drawing_path)
+    assert any(
+        entity.dxf.text == "Project Title here"
+        for entity in drawing.layouts.get("Layout1").query("TEXT")
+    )
+    assert report["project_title"] is None
+    assert report["project_title_filled"] is False
+    assert report["validation"]["project_title_filled"] is False
 
 
 @pytest.mark.skipif(
@@ -512,7 +674,7 @@ def test_validation_rejects_damaged_drawing(tmp_path, template_dxf, damage):
         if insert.dxf.name == "TITLEBLOCK_A1"
         for attrib in insert.attribs
         if attrib.dxf.tag == "PROJECT_TITLE"
-    )
+    ) or None
     if damage == "missing-insert":
         doc.modelspace().query("INSERT")[0].destroy()
     elif damage == "outside-viewport":
@@ -568,7 +730,7 @@ def test_validation_detects_upside_down_text_inside_rotated_symbol(
         if titleblock.dxf.name == "TITLEBLOCK_A1"
         for attrib in titleblock.attribs
         if attrib.dxf.tag == "PROJECT_TITLE"
-    )
+    ) or None
 
     result = _validate_document(
         doc,

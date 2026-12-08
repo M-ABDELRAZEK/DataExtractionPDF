@@ -7,11 +7,13 @@ from contextlib import contextmanager
 import json
 from pathlib import Path
 import sys
+import textwrap
 from typing import Any, Iterator
 
 import ezdxf
 from ezdxf import bbox
 from ezdxf.addons import Importer
+from ezdxf.math import Vec3
 
 from cad.bay_templates import BayTemplateError
 from cad.layout import LayoutError, _upright_rotation_degrees, generate_layout
@@ -32,6 +34,8 @@ _PREVIEW_SCALE_DENOMINATORS = (
     50.0,
 )
 _VIEWPORT_LOCK_FLAG = 16384
+_DEFAULT_PROJECT_TITLE = "Project Title here"
+_TEXT_ADVANCE_FACTOR = 0.6
 _LAYER_STYLES = {
     "SLD_BUSBARS": (7, 50),
     "SLD_WIRES": (7, 25),
@@ -179,6 +183,159 @@ def _titleblock_insert(layout: Any, doc: ezdxf.EzDxf) -> Any:
             "TITLEBLOCK_A1 insert must contain one PROJECT_TITLE attribute"
         )
     return inserts[0]
+
+
+def _entity_text(entity: Any) -> str:
+    if entity.dxftype() == "MTEXT":
+        return str(entity.text)
+    if entity.dxftype() in {"TEXT", "ATTDEF", "ATTRIB"}:
+        return str(entity.dxf.text)
+    return ""
+
+
+def _set_entity_text(entity: Any, value: str) -> None:
+    if entity.dxftype() == "MTEXT":
+        entity.text = value
+    else:
+        entity.dxf.text = value
+
+
+def _title_cell_bounds(
+    doc: ezdxf.EzDxf,
+    titleblock: Any,
+    point: Any,
+    *,
+    point_in_block: bool = False,
+) -> tuple[float, float, float, float]:
+    block_point = Vec3(point)
+    if not point_in_block:
+        transform = titleblock.matrix44()
+        transform.inverse()
+        block_point = transform.transform(block_point)
+
+    block = doc.blocks["TITLEBLOCK_A1"]
+    below = []
+    above = []
+    for entity in block:
+        if entity.dxftype() not in {"LINE", "LWPOLYLINE", "POLYLINE", "SOLID"}:
+            continue
+        bounds = bbox.extents([entity])
+        if not bounds.has_data:
+            continue
+        left, bottom = float(bounds.extmin.x), float(bounds.extmin.y)
+        right, top = float(bounds.extmax.x), float(bounds.extmax.y)
+        if right - left < 20.0 or top - bottom > 2.0:
+            continue
+        if not left - 1e-6 <= block_point.x <= right + 1e-6:
+            continue
+        if top <= block_point.y + 1e-6:
+            below.append((top, left, right, bottom))
+        if bottom >= block_point.y - 1e-6:
+            above.append((bottom, left, right, top))
+    if not below or not above:
+        raise DrawingError(
+            "could not find title-cell horizontal boundaries in TITLEBLOCK_A1"
+        )
+
+    lower = max(below, key=lambda item: item[0])
+    upper = min(above, key=lambda item: item[0])
+    left = max(lower[1], upper[1])
+    right = min(lower[2], upper[2])
+    if right <= left:
+        raise DrawingError("title-cell geometry has no usable text width")
+    return left, lower[0], right, upper[3]
+
+
+def _estimate_text_width(text: str, height: float, width_factor: float = 1.0) -> float:
+    return len(text) * height * _TEXT_ADVANCE_FACTOR * width_factor
+
+
+def _fit_text_entity(entity: Any, text: str, cell_width: float) -> None:
+    if entity.dxftype() == "MTEXT":
+        height = float(entity.dxf.char_height)
+        max_chars = max(1, int(cell_width / (height * _TEXT_ADVANCE_FACTOR)))
+        wrapped = textwrap.wrap(
+            text,
+            width=max_chars,
+            break_long_words=True,
+            break_on_hyphens=False,
+        )
+        entity.text = "\\P".join(wrapped)
+        entity.dxf.width = cell_width
+        return
+
+    height = float(entity.dxf.height)
+    width_factor = float(entity.dxf.get("width", 1.0))
+    estimated = _estimate_text_width(text, height, width_factor)
+    if estimated > cell_width:
+        entity.dxf.width = width_factor * cell_width / estimated
+
+
+def _replace_project_title(
+    doc: ezdxf.EzDxf,
+    layout: Any,
+    titleblock: Any,
+    title: str | None,
+) -> list[dict[str, str]]:
+    if title is None:
+        return []
+
+    title_entities: list[tuple[Any, bool]] = []
+    seen_handles: set[str] = set()
+
+    def remember(entity: Any, *, point_in_block: bool) -> None:
+        if _entity_text(entity).strip().casefold() != _DEFAULT_PROJECT_TITLE.casefold():
+            return
+        handle = str(entity.dxf.get("handle", ""))
+        if handle and handle in seen_handles:
+            return
+        if handle:
+            seen_handles.add(handle)
+        title_entities.append((entity, point_in_block))
+
+    for paper_layout in doc.layouts:
+        if paper_layout.name.casefold() == "model":
+            continue
+        for entity in paper_layout.query("TEXT MTEXT"):
+            remember(entity, point_in_block=False)
+    for block in doc.blocks:
+        for entity in block.query("TEXT MTEXT ATTDEF"):
+            remember(entity, point_in_block=block.name == "TITLEBLOCK_A1")
+
+    records = []
+    static_paper_title = False
+    for entity, point_in_block in title_entities:
+        _set_entity_text(entity, title)
+        cell = _title_cell_bounds(
+            doc,
+            titleblock,
+            entity.dxf.insert,
+            point_in_block=point_in_block,
+        )
+        _fit_text_entity(entity, title, cell[2] - cell[0])
+        records.append(
+            {
+                "type": entity.dxftype(),
+                "handle": str(entity.dxf.handle),
+            }
+        )
+        if not point_in_block or entity.dxftype() in {"TEXT", "MTEXT"}:
+            static_paper_title = True
+
+    title_attributes = [
+        attrib
+        for attrib in titleblock.attribs
+        if attrib.dxf.tag.casefold() == "project_title"
+    ]
+    for attribute in title_attributes:
+        attribute.dxf.text = title
+        if static_paper_title:
+            attribute.dxf.flags = int(attribute.dxf.get("flags", 0)) | 1
+        else:
+            attribute.dxf.flags = int(attribute.dxf.get("flags", 0)) & ~1
+        cell = _title_cell_bounds(doc, titleblock, attribute.dxf.insert)
+        _fit_text_entity(attribute, title, cell[2] - cell[0])
+    return records
 
 
 def _unfilled_titleblock_fields(
@@ -639,39 +796,69 @@ def _add_viewport(
 
 
 def _add_title_status(
+    doc: ezdxf.EzDxf,
     layout: Any,
+    titleblock: Any,
     *,
     project_title_position: tuple[float, float],
     not_fitting: bool,
     diagnostic: bool,
     preview_scale: str | None,
     text_style: str,
-) -> None:
+) -> dict[str, Any] | None:
     if not not_fitting and not diagnostic:
-        return
-    labels = []
+        return None
+    labels: list[str] = []
     if not_fitting:
-        message = "NOT FITTING THE SHEET"
+        labels.append("NOT FITTING THE SHEET")
         if preview_scale:
-            message += f" - PREVIEW SCALE {preview_scale}"
-        labels.append(message)
-    if diagnostic:
-        labels.append("DIAGNOSTIC DRAWING")
-    labels.append("NOT FOR ISSUE")
-    layout.add_text(
-        " - ".join(labels),
+            labels.append(f"PREVIEW SCALE {preview_scale}")
+    labels.append(
+        "DIAGNOSTIC DRAWING - NOT FOR ISSUE"
+        if diagnostic
+        else "NOT FOR ISSUE"
+    )
+    cell = _title_cell_bounds(
+        doc,
+        titleblock,
+        project_title_position,
+    )
+    cell_width = cell[2] - cell[0]
+    max_chars = max(1, int(cell_width / (3.0 * _TEXT_ADVANCE_FACTOR)))
+    lines = [
+        wrapped
+        for label in labels
+        for wrapped in textwrap.wrap(
+            label,
+            width=max_chars,
+            break_long_words=True,
+            break_on_hyphens=False,
+        )
+    ]
+    layout.add_mtext(
+        "\\P".join(lines),
         dxfattribs={
             "insert": (
                 project_title_position[0],
                 project_title_position[1] - 5.0,
             ),
-            "height": 3.0,
+            "char_height": 3.0,
+            "width": cell_width,
             "style": text_style,
             "layer": "SLD_TBD",
             "linetype": "BYLAYER",
             "color": 256,
         },
     )
+    return {
+        "cell_width_mm": round(cell_width, 6),
+        "text_height_mm": 3.0,
+        "lines": lines,
+        "estimated_widths_mm": [
+            round(_estimate_text_width(line, 3.0), 6)
+            for line in lines
+        ],
+    }
 
 
 def _validate_document(
@@ -679,7 +866,8 @@ def _validate_document(
     layout_data: dict[str, Any],
     viewport_handle: str,
     template_snapshot: dict[str, Any],
-    project_title: str,
+    project_title: str | None,
+    template_title_entities: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     errors: list[str] = []
     audit = doc.audit()
@@ -931,9 +1119,64 @@ def _validate_document(
         for attrib in insert.attribs
         if attrib.dxf.tag.casefold() == "project_title"
     ]
-    project_title_filled = title_values == [project_title]
-    if not project_title_filled:
-        errors.append("PROJECT_TITLE was not filled with the requested title")
+    project_title_filled = False
+    title_entity_count = 0
+    placeholder_count = 0
+    if project_title is not None:
+        expected_title = " ".join(project_title.replace("\\P", " ").split())
+        visible_titles = []
+        for layout in doc.layouts:
+            if layout.name.casefold() == "model":
+                continue
+            for entity in layout.query("TEXT MTEXT"):
+                if " ".join(_entity_text(entity).replace("\\P", " ").split()) == expected_title:
+                    visible_titles.append(entity)
+            for insert in layout.query("INSERT"):
+                for attrib in insert.attribs:
+                    if (
+                        int(attrib.dxf.get("flags", 0)) & 1 == 0
+                        and " ".join(attrib.dxf.text.replace("\\P", " ").split())
+                        == expected_title
+                    ):
+                        visible_titles.append(attrib)
+        title_entity_count = len(visible_titles)
+        if title_values != [project_title]:
+            errors.append("PROJECT_TITLE attribute was not filled with the requested title")
+        if title_entity_count != 1:
+            errors.append(
+                "expected exactly one visible project title in paper space, "
+                f"found {title_entity_count}"
+            )
+
+        for layout in doc.layouts:
+            if layout.name.casefold() == "model":
+                continue
+            placeholder_count += sum(
+                _entity_text(entity).strip().casefold()
+                == _DEFAULT_PROJECT_TITLE.casefold()
+                for entity in layout.query("TEXT MTEXT")
+            )
+            placeholder_count += sum(
+                str(attrib.dxf.text).strip().casefold()
+                == _DEFAULT_PROJECT_TITLE.casefold()
+                for insert in layout.query("INSERT")
+                for attrib in insert.attribs
+            )
+        for block in doc.blocks:
+            placeholder_count += sum(
+                _entity_text(entity).strip().casefold()
+                == _DEFAULT_PROJECT_TITLE.casefold()
+                for entity in block.query("TEXT MTEXT ATTDEF")
+            )
+        if placeholder_count:
+            errors.append(
+                "template default project title remains in paper space or blocks"
+            )
+        project_title_filled = (
+            title_values == [project_title]
+            and title_entity_count == 1
+            and placeholder_count == 0
+        )
 
     return {
         "passed": not errors,
@@ -951,6 +1194,9 @@ def _validate_document(
         "viewport_display_locked": viewport_locked,
         "viewport_visible_bounds_mm": visible_bounds,
         "project_title_filled": project_title_filled,
+        "visible_project_title_count": title_entity_count,
+        "template_title_entity": template_title_entities or [],
+        "template_default_title_count": placeholder_count,
         "template_entity_counts_by_type": template_snapshot["counts_by_type"],
         "template_preserved_entity_counts_by_type": preserved_counts,
     }
@@ -961,7 +1207,7 @@ def _write_report(
     *,
     layout_report: dict[str, Any],
     template_path: Path,
-    project_title: str,
+    project_title: str | None,
     viewport_scale: float | None = None,
     is_preview: bool = False,
     text_heights: dict[str, float] | None = None,
@@ -969,6 +1215,8 @@ def _write_report(
     diagnostic_draw: bool = False,
     drawing_written: bool = False,
     unfilled_fields: list[dict[str, str]] | None = None,
+    template_title_entities: list[dict[str, str]] | None = None,
+    title_status_layout: dict[str, Any] | None = None,
     dxf_version: str | None = None,
 ) -> dict[str, Any]:
     metrics = layout_report.get("quality_metrics", {})
@@ -991,7 +1239,9 @@ def _write_report(
         "template_dxf": str(template_path),
         "dxf_version": dxf_version,
         "project_title": project_title,
-        "project_title_filled": drawing_written,
+        "project_title_filled": False,
+        "template_title_entity": template_title_entities or [],
+        "title_status_layout": title_status_layout,
         "unfilled_titleblock_fields": unfilled_fields or [],
         "viewport_scale": (
             {
@@ -1077,11 +1327,9 @@ def generate_drawing(
     layout_data = json.loads(layout_files["json"].read_text(encoding="utf-8"))
     layout_report = json.loads(layout_files["report"].read_text(encoding="utf-8"))
     layout_data["quality_metrics"] = layout_report.get("quality_metrics", {})
-    model_name = str(layout_data.get("station_name") or model_path.stem)
-    title = project_title if project_title is not None else model_name
-    if not isinstance(title, str) or not title.strip():
+    title = project_title.strip() if project_title is not None else None
+    if project_title is not None and not title:
         raise DrawingError("--project-title must not be empty")
-    title = title.strip()
     template_path = Path(template_dxf) if template_dxf else DEFAULT_TEMPLATE_DXF
     report_path = output / "draw-report.json"
     drawing_path = output / "drawing.dxf"
@@ -1112,12 +1360,17 @@ def generate_drawing(
     titleblock = _titleblock_insert(layout, doc)
     template_snapshot = _snapshot_template(doc)
     unfilled_fields = _unfilled_titleblock_fields(titleblock, doc)
+    template_title_entities = _replace_project_title(
+        doc,
+        layout,
+        titleblock,
+        title,
+    )
     title_attribute = next(
         attrib
         for attrib in titleblock.attribs
         if attrib.dxf.tag.casefold() == "project_title"
     )
-    title_attribute.dxf.text = title
 
     viewport_scale, is_preview = _needed_scale(layout_data)
     drawing_bounds = layout_data.get(
@@ -1137,8 +1390,10 @@ def generate_drawing(
     _ensure_sld_layer_colors(doc)
     viewport = _add_viewport(doc, layout, drawing_bounds, viewport_scale)
     preview_label = _scale_label(viewport_scale) if is_preview else None
-    _add_title_status(
+    title_status_layout = _add_title_status(
+        doc,
         layout,
+        titleblock,
         project_title_position=(
             float(title_attribute.dxf.insert.x),
             float(title_attribute.dxf.insert.y),
@@ -1167,6 +1422,7 @@ def generate_drawing(
         viewport.dxf.handle,
         template_snapshot,
         title,
+        template_title_entities,
     )
     metrics = layout_data["quality_metrics"]
     actual_text_height = float(layout_data["text_height_model_mm"]) / viewport_scale
@@ -1190,6 +1446,8 @@ def generate_drawing(
         diagnostic_draw=layout_failed,
         drawing_written=True,
         unfilled_fields=unfilled_fields,
+        template_title_entities=template_title_entities,
+        title_status_layout=title_status_layout,
         dxf_version=source_version,
     )
     report["status"] = (

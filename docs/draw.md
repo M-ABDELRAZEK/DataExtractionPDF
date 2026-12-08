@@ -28,14 +28,18 @@ from 1:10, 1:12.5, 1:15, 1:20, 1:25, and 1:50. This is marked as a preview and
 The report includes the viewport dimensions, visible model bounds, chosen
 scale, and text height on paper. Text below 2.0 mm is a warning, not a failure.
 
-`--project-title` defaults to the station model name. `--scale` accepts the
-layout stage's `auto` or supported standard scales. The layout stage chooses the
-viewport scale in normal fit mode. If `--sheet-fit report` allows a non-fitting
-layout, the model remains full size and the viewport uses the smallest standard
-scale that fits the drawing bounds and layout margin. The viewport and report
-flag that scale as a preview. The drawing is marked `NOT FITTING THE SHEET` in
-`draw-report.json` and next to `PROJECT_TITLE` in the paper-space title area.
-All layout checks other than sheet fit remain strict.
+`--project-title` replaces the template's `Project Title here` text and fills
+the `PROJECT_TITLE` attribute. If omitted, the template title remains unchanged
+and `project_title_filled` is `false`. Long titles are wrapped or horizontally
+shrunk to fit the title cell; a paper-space static title is preferred over a
+duplicate visible attribute. `--scale` accepts the layout stage's `auto` or
+supported standard scales. The layout stage chooses the viewport scale in
+normal fit mode. If `--sheet-fit report` allows a non-fitting layout, the model
+remains full size and the viewport uses the smallest standard scale that fits
+the drawing bounds and layout margin. The viewport and report flag that scale
+as a preview. The drawing status is placed on separate lines in the title cell
+and `draw-report.json` records its measured cell width and per-line width
+estimates. All layout checks other than sheet fit remain strict.
 
 If layout checks fail, no DXF is written by default. `--debug-draw` writes a
 diagnostic DXF marked `DIAGNOSTIC DRAWING - NOT FOR ISSUE`; it still exits with
