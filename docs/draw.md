@@ -18,6 +18,16 @@ it also adds the required layers, text style, linetype, model-space drawing
 content, a custom paper-space viewport, and (when needed) status text. The
 template export is AC1032 (AutoCAD 2018); lower DXF versions are rejected.
 
+The viewport is centered in the A1 free area with a 5 mm inset on every side
+(644 x 548 mm for the supplied template). Its view center is the center of the
+complete drawing bounds, and its display is locked. The visible model bounds
+are sized to contain the full drawing, including labels. If the requested
+layout scale does not fit, the writer selects the smallest fitting denominator
+from 1:10, 1:12.5, 1:15, 1:20, 1:25, and 1:50. This is marked as a preview and
+`NOT FOR ISSUE`; it does not change model-space geometry or symbol/text sizes.
+The report includes the viewport dimensions, visible model bounds, chosen
+scale, and text height on paper. Text below 2.0 mm is a warning, not a failure.
+
 `--project-title` defaults to the station model name. `--scale` accepts the
 layout stage's `auto` or supported standard scales. The layout stage chooses the
 viewport scale in normal fit mode. If `--sheet-fit report` allows a non-fitting
@@ -45,30 +55,37 @@ The output folder contains:
 The automated DXF tests generate a small synthetic A1 template. They do not
 depend on or modify the external template export.
 
-## Layers and line types
+## Layers, colours, and line types
 
 Only layers used by the output are added. Layer colours use AutoCAD indexed
-colours (ACI); lineweights are millimetres. Busbars are heavier than wires.
+colours (ACI); every `SLD_*` layer is ACI 7 (black on a white sheet and when
+plotted). All model-space entities use BYLAYER color and linetype. Imported
+symbol-block entities are normalized to BYBLOCK where needed so they inherit
+the black SLD insertion color; template layers, colors, and logos are unchanged.
+Lineweights are millimetres. Busbars are heavier than wires.
 
-| Layer | ACI colour | Lineweight |
-| --- | ---: | ---: |
-| `SLD_BUSBARS` | 4 | 0.50 mm |
-| `SLD_WIRES` | 4 | 0.25 mm |
-| `SLD_DEVICES` | 7 | 0.25 mm |
-| `SLD_TEXT` | 7 | 0.18 mm |
-| `SLD_TBD` | 1 | 0.25 mm |
-| `SLD_JUNCTIONS` | 2 | 0.25 mm |
-| `SLD_TAPS` | 2 | 0.25 mm |
-| `SLD_BUS` | 4 | 0.25 mm |
-| `SLD_EXTERNAL` | 3 | 0.25 mm |
-| `SLD_EXTERNAL_LABEL` | 3 | 0.18 mm |
-| `SLD_DEVICE_LABEL` | 7 | 0.18 mm |
-| `SLD_VIEWPORT` | 8 | 0.00 mm, non-plotting |
+| Layer | ACI colour | Lineweight | Linetype |
+| --- | ---: | ---: | --- |
+| `SLD_BUSBARS` | 7 | 0.50 mm | Continuous |
+| `SLD_WIRES` | 7 | 0.25 mm | Continuous |
+| `SLD_TBD_DASHED_WIRES` | 7 | 0.25 mm | `SLD_DASHED` |
+| `SLD_DEVICES` | 7 | 0.25 mm | Continuous |
+| `SLD_TEXT` | 7 | 0.18 mm | Continuous |
+| `SLD_TBD` | 7 | 0.25 mm | Continuous |
+| `SLD_TBD_DASHED` | 7 | 0.25 mm | `SLD_DASHED` |
+| `SLD_JUNCTIONS` | 7 | 0.25 mm | Continuous |
+| `SLD_TAPS` | 7 | 0.25 mm | Continuous |
+| `SLD_BUS` | 7 | 0.25 mm | Continuous |
+| `SLD_EXTERNAL` | 7 | 0.25 mm | Continuous |
+| `SLD_EXTERNAL_LABEL` | 7 | 0.18 mm | Continuous |
+| `SLD_DEVICE_LABEL` | 7 | 0.18 mm | Continuous |
+| `SLD_VIEWPORT` | 7 | 0.00 mm | Continuous, non-plotting |
 
-Spare and future equipment uses `SLD_DASHED`, a 4 mm dash / 2 mm gap pattern.
-The DXF sets `LTSCALE=1` and `PSLTSCALE=1`. `MSLTSCALE` is an AutoCAD system
-variable rather than a supported DXF header variable, so the file does not
-override it; verify it is `1` in AutoCAD before plotting.
+Spare/future devices and their wires use the `SLD_DASHED` layer linetype, a
+4 mm dash / 2 mm gap pattern. Entities remain BYLAYER. The DXF sets `LTSCALE=1`
+and `PSLTSCALE=1`. `MSLTSCALE` is an AutoCAD system variable rather than a
+supported DXF header variable, so the file does not override it; verify it is
+`1` in AutoCAD before plotting.
 
 ## Verify in AutoCAD
 

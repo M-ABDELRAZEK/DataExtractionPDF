@@ -20,6 +20,14 @@ from test_layout import (
     _write_station,
 )
 
+_REAL_STATION_MODEL = (
+    Path(__file__).resolve().parents[2]
+    / "test-data"
+    / "station_model.json"
+)
+_FREE_AREA_MM = (9.9, 9.9, 663.9, 567.9)
+_PREVIEW_SCALES = (10.0, 12.5, 15.0, 20.0, 25.0, 50.0)
+
 
 def _synthetic_template(path: Path, version: str = "R2018") -> Path:
     doc = ezdxf.new(version)
@@ -105,6 +113,52 @@ def _draw(tmp_path: Path, template_dxf: Path, model: dict, **options):
     )
 
 
+def _assert_viewport_contains_drawing(report: dict, layout_data: dict) -> None:
+    viewport = report["viewport"]
+    paper_bounds = viewport["paper_bounds_mm"]
+    visible_bounds = viewport["visible_model_bounds_mm"]
+    drawing_bounds = layout_data["drawing_bounds_mm"]
+    left, bottom, right, top = _FREE_AREA_MM
+
+    assert paper_bounds[0] >= left
+    assert paper_bounds[1] >= bottom
+    assert paper_bounds[2] <= right
+    assert paper_bounds[3] <= top
+    assert viewport["paper_size_mm"] == pytest.approx([644.0, 548.0])
+    assert visible_bounds[0] <= drawing_bounds[0]
+    assert visible_bounds[1] <= drawing_bounds[1]
+    assert visible_bounds[2] >= drawing_bounds[2]
+    assert visible_bounds[3] >= drawing_bounds[3]
+    assert viewport["view_center_model_mm"] == pytest.approx(
+        [
+            (drawing_bounds[0] + drawing_bounds[2]) / 2.0,
+            (drawing_bounds[1] + drawing_bounds[3]) / 2.0,
+        ]
+    )
+    assert viewport["display_locked"] is True
+    assert report["validation"]["viewport_display_locked"] is True
+
+
+def _assert_sld_output_is_bylayer_black(doc, report: dict) -> None:
+    sld_layers = [layer for layer in doc.layers if layer.dxf.name.startswith("SLD_")]
+    assert sld_layers
+    assert all(layer.dxf.color == 7 for layer in sld_layers)
+    assert all(
+        value["aci_color"] == 7
+        for value in report["layer_styles"].values()
+    )
+    for entity in doc.modelspace():
+        if entity.dxftype() not in {"LINE", "HATCH", "TEXT", "MTEXT", "INSERT"}:
+            continue
+        assert not entity.dxf.hasattr("true_color")
+        assert entity.dxf.get("color", 256) == 256
+        assert entity.dxf.get("linetype", "BYLAYER") == "BYLAYER"
+    for block_name in report["validation"]["symbol_blocks"]:
+        for entity in doc.blocks[block_name]:
+            assert not entity.dxf.hasattr("true_color")
+            assert entity.dxf.get("color", 256) in {0, 256}
+
+
 @pytest.mark.parametrize(
     ("model", "scale", "sheet_fit"),
     [
@@ -142,6 +196,13 @@ def test_writes_valid_dxf_for_station_topologies(
     ]
     reopened = ezdxf.readfile(drawing_path)
     assert reopened.dxfversion == "AC1032"
+    layout_data = json.loads(
+        (report_path.parent / "layout" / "layout.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    _assert_viewport_contains_drawing(report, layout_data)
+    _assert_sld_output_is_bylayer_black(reopened, report)
 
 
 @pytest.mark.parametrize(
@@ -173,16 +234,19 @@ def test_marks_spare_future_and_tbd_content(
     if status in {"spare", "future"}:
         drawing = ezdxf.readfile(tmp_path / "out" / "drawing.dxf")
         marked_inserts = list(
-            drawing.modelspace().query("INSERT[layer=='SLD_TBD']")
+            drawing.modelspace().query("INSERT[layer=='SLD_TBD_DASHED']")
         )
         assert marked_inserts
-        assert all(
-            entity.dxf.linetype == "SLD_DASHED"
-            for entity in marked_inserts
+        assert all(entity.dxf.linetype == "BYLAYER" for entity in marked_inserts)
+        assert drawing.layers.get("SLD_TBD_DASHED").dxf.linetype == "SLD_DASHED"
+        dashed_wires = drawing.modelspace().query(
+            "LINE[layer=='SLD_TBD_DASHED_WIRES']"
         )
-        assert any(
-            entity.dxf.linetype == "SLD_DASHED"
-            for entity in drawing.modelspace().query("LINE")
+        assert dashed_wires
+        assert all(entity.dxf.linetype == "BYLAYER" for entity in dashed_wires)
+        assert (
+            drawing.layers.get("SLD_TBD_DASHED_WIRES").dxf.linetype
+            == "SLD_DASHED"
         )
     elif bay_type == "statcom":
         drawing = ezdxf.readfile(tmp_path / "out" / "drawing.dxf")
@@ -204,15 +268,18 @@ def test_writes_station_with_spare_future_and_tbd_bays(tmp_path, template_dxf):
 
     assert report["status"] == "passed"
     drawing = ezdxf.readfile(drawing_path)
-    assert any(
-        entity.dxf.linetype == "SLD_DASHED"
-        for entity in drawing.modelspace().query("LINE")
+    dashed_wires = drawing.modelspace().query(
+        "LINE[layer=='SLD_TBD_DASHED_WIRES']"
     )
+    assert dashed_wires
+    assert all(entity.dxf.linetype == "BYLAYER" for entity in dashed_wires)
     assert any(
         "DETAILS TBD" in entity.dxf.text
         for entity in drawing.modelspace().query("TEXT[layer=='SLD_TBD']")
     )
-    assert len(drawing.modelspace().query("INSERT[layer=='SLD_TBD']")) > 0
+    assert len(
+        drawing.modelspace().query("INSERT[layer=='SLD_TBD_DASHED']")
+    ) > 0
 
 
 def test_dxf_output_is_deterministic(tmp_path, template_dxf):
@@ -267,7 +334,7 @@ def test_debug_draw_marks_failed_layout(tmp_path, template_dxf):
 
 
 def test_report_mode_uses_preview_scale_for_nonfitting_sheet(tmp_path, template_dxf):
-    _, _, report = _draw(
+    drawing_path, _, report = _draw(
         tmp_path,
         template_dxf,
         _single_outgoing_model(),
@@ -282,10 +349,88 @@ def test_report_mode_uses_preview_scale_for_nonfitting_sheet(tmp_path, template_
     assert report["shortfall_mm"] != [0.0, 0.0]
     assert report["viewport_scale"]["is_preview"] is True
     assert report["viewport_scale"]["denominator"] > 1
+    layout_data = json.loads(
+        (tmp_path / "out" / "layout" / "layout.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    _assert_viewport_contains_drawing(report, layout_data)
+    title_text = [
+        entity.dxf.text
+        for entity in ezdxf.readfile(drawing_path)
+        .layouts.get("Layout1")
+        .query("TEXT")
+    ]
+    assert any(
+        f"PREVIEW SCALE {report['viewport_scale']['scale']}" in text
+        for text in title_text
+    )
+    paper_text_height = report["text_height_on_paper_mm"]["smallest_mm"]
+    if paper_text_height < 2.0:
+        assert any("below 2.0 mm" in warning for warning in report["warnings"])
+        assert report["status"] == "passed"
+    else:
+        assert not report["warnings"]
     saved_report = json.loads(
         (tmp_path / "out" / "draw-report.json").read_text(encoding="utf-8")
     )
     assert "NOT FITTING THE SHEET" in saved_report["drawing_markings"]
+    assert saved_report["viewport"]["paper_size_mm"] == pytest.approx(
+        [644.0, 548.0]
+    )
+
+
+@pytest.mark.skipif(
+    not _REAL_STATION_MODEL.is_file(),
+    reason="external real-station model is not available",
+)
+def test_real_station_viewport_contains_full_drawing(tmp_path, template_dxf):
+    drawing_path, _, report = generate_drawing(
+        _REAL_STATION_MODEL,
+        tmp_path / "real-station",
+        template_dxf=template_dxf,
+        scale="auto",
+        sheet_fit="report",
+    )
+
+    assert drawing_path is not None
+    layout_data = json.loads(
+        (tmp_path / "real-station" / "layout" / "layout.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    _assert_viewport_contains_drawing(report, layout_data)
+
+
+def test_wide_station_chooses_smallest_fitting_preview_scale(
+    tmp_path,
+    template_dxf,
+):
+    _, _, report = _draw(
+        tmp_path,
+        template_dxf,
+        _single_outgoing_model(bay_count=40),
+        scale="auto",
+        sheet_fit="report",
+    )
+    layout_data = json.loads(
+        (tmp_path / "out" / "layout" / "layout.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    _assert_viewport_contains_drawing(report, layout_data)
+    bounds = layout_data["drawing_bounds_mm"]
+    paper_width, paper_height = report["viewport"]["paper_size_mm"]
+    required = max(
+        (bounds[2] - bounds[0]) / paper_width,
+        (bounds[3] - bounds[1]) / paper_height,
+    )
+    expected_scale = next(
+        scale for scale in _PREVIEW_SCALES if scale + 1e-9 >= required
+    )
+
+    assert report["viewport_scale"]["is_preview"] is True
+    assert report["viewport_scale"]["denominator"] == expected_scale
 
 
 def test_cli_accepts_writer_options(tmp_path, template_dxf, capsys):

@@ -5,7 +5,6 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager
 import json
-import math
 from pathlib import Path
 import sys
 from typing import Any, Iterator
@@ -22,34 +21,36 @@ from cad.symbol_library import load_symbol_library
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TEMPLATE_DXF = ROOT.parent / "test-data" / "template-export.dxf"
 _FREE_AREA_MM = (9.9, 9.9, 663.9, 567.9)
+_VIEWPORT_MARGIN_MM = 5.0
 _MIN_DXF_VERSION = "AC1032"
-_STANDARD_SCALE_DENOMINATORS = (
-    1.0,
-    2.0,
-    2.5,
-    5.0,
+_PREVIEW_SCALE_DENOMINATORS = (
     10.0,
+    12.5,
+    15.0,
     20.0,
     25.0,
     50.0,
-    100.0,
-    200.0,
-    500.0,
-    1000.0,
 )
+_VIEWPORT_LOCK_FLAG = 16384
 _LAYER_STYLES = {
-    "SLD_BUSBARS": (4, 50),
-    "SLD_WIRES": (4, 25),
+    "SLD_BUSBARS": (7, 50),
+    "SLD_WIRES": (7, 25),
     "SLD_DEVICES": (7, 25),
     "SLD_TEXT": (7, 18),
-    "SLD_TBD": (1, 25),
-    "SLD_JUNCTIONS": (2, 25),
-    "SLD_TAPS": (2, 25),
-    "SLD_BUS": (4, 25),
-    "SLD_EXTERNAL": (3, 25),
-    "SLD_EXTERNAL_LABEL": (3, 18),
+    "SLD_TBD": (7, 25),
+    "SLD_TBD_DASHED": (7, 25),
+    "SLD_TBD_DASHED_WIRES": (7, 25),
+    "SLD_JUNCTIONS": (7, 25),
+    "SLD_TAPS": (7, 25),
+    "SLD_BUS": (7, 25),
+    "SLD_EXTERNAL": (7, 25),
+    "SLD_EXTERNAL_LABEL": (7, 18),
     "SLD_DEVICE_LABEL": (7, 18),
-    "SLD_VIEWPORT": (8, 0),
+    "SLD_VIEWPORT": (7, 0),
+}
+_LAYER_LINETYPES = {
+    "SLD_TBD_DASHED": "SLD_DASHED",
+    "SLD_TBD_DASHED_WIRES": "SLD_DASHED",
 }
 _MANUAL_VERIFICATION = [
     "Open the DXF in AutoCAD without errors.",
@@ -206,45 +207,66 @@ def _unfilled_titleblock_fields(
 
 def _needed_scale(layout_data: dict[str, Any]) -> tuple[float, bool]:
     metrics = layout_data["quality_metrics"]
-    usable_width, usable_height = metrics["usable_area_mm"]
     layout_denominator = float(metrics["scale_denominator"])
-    if metrics["sheet_fits"]:
-        return layout_denominator, False
-
     bounds = layout_data["drawing_bounds_mm"]
     drawing_width = float(bounds[2]) - float(bounds[0])
     drawing_height = float(bounds[3]) - float(bounds[1])
+    paper_width, paper_height = _viewport_paper_size()
     required = max(
-        drawing_width / usable_width if usable_width > 0 else math.inf,
-        drawing_height / usable_height if usable_height > 0 else math.inf,
+        drawing_width / paper_width,
+        drawing_height / paper_height,
     )
-    minimum = max(required, layout_denominator)
+    if metrics["sheet_fits"] and layout_denominator + 1e-9 >= required:
+        return layout_denominator, False
     denominator = next(
         (
             candidate
-            for candidate in _STANDARD_SCALE_DENOMINATORS
-            if candidate + 1e-9 >= minimum
+            for candidate in _PREVIEW_SCALE_DENOMINATORS
+            if candidate + 1e-9 >= max(required, 10.0)
         ),
         None,
     )
     if denominator is None:
         raise DrawingError(
-            f"drawing needs a scale smaller than 1:1000 to fit the A1 free area "
-            f"(required denominator {minimum:.3f})"
+            "drawing does not fit the A1 viewport at the largest preview scale "
+            f"1:50 (required denominator {required:.3f})"
         )
     return denominator, True
 
 
+def _viewport_paper_size() -> tuple[float, float]:
+    left, bottom, right, top = _FREE_AREA_MM
+    width = right - left - 2.0 * _VIEWPORT_MARGIN_MM
+    height = top - bottom - 2.0 * _VIEWPORT_MARGIN_MM
+    if width <= 0.0 or height <= 0.0:
+        raise DrawingError("viewport margin leaves no usable A1 paper area")
+    return width, height
+
+
+def _render_layer(record: dict[str, Any]) -> str:
+    if record.get("linetype") == "SLD_DASHED":
+        return "SLD_TBD_DASHED"
+    return str(record.get("layer", "SLD_WIRES"))
+
+
+def _wire_layer(record: dict[str, Any]) -> str:
+    if record.get("linetype") == "SLD_DASHED":
+        return "SLD_TBD_DASHED_WIRES"
+    return str(record.get("layer", "SLD_WIRES"))
+
+
 def _used_layers(layout_data: dict[str, Any]) -> set[str]:
     layers = {"SLD_VIEWPORT"}
-    layers.update(str(wire.get("layer", "SLD_WIRES")) for wire in layout_data["wires"])
+    layers.update(_wire_layer(wire) for wire in layout_data["wires"])
     layers.update(str(text["layer"]) for text in layout_data["text_bounds"])
-    layers.update(str(entity["layer"]) for entity in layout_data["template_entities"])
+    layers.update(
+        _render_layer(entity) for entity in layout_data["template_entities"]
+    )
     if layout_data["junctions"]:
         layers.add("SLD_JUNCTIONS")
     for placement in layout_data["device_placements"]:
         layers.add(
-            "SLD_TBD"
+            "SLD_TBD_DASHED"
             if placement.get("status") in {"spare", "future"}
             else "SLD_DEVICES"
         )
@@ -270,8 +292,16 @@ def _ensure_layers(doc: ezdxf.EzDxf, used_layers: set[str]) -> None:
                 name,
                 dxfattribs={"color": color, "lineweight": lineweight},
             )
+        if name in _LAYER_LINETYPES:
+            layer.dxf.linetype = _LAYER_LINETYPES[name]
         if name == "SLD_VIEWPORT":
             layer.dxf.plot = 0
+
+
+def _ensure_sld_layer_colors(doc: ezdxf.EzDxf) -> None:
+    for layer in doc.layers:
+        if layer.dxf.name.startswith("SLD_"):
+            layer.dxf.color = 7
 
 
 def _ensure_dashed_linetype(doc: ezdxf.EzDxf, layout_data: dict[str, Any]) -> None:
@@ -299,6 +329,18 @@ def _ensure_dashed_linetype(doc: ezdxf.EzDxf, layout_data: dict[str, Any]) -> No
 
 def _rotation_key(rotation: float) -> float:
     return round(float(rotation) % 360.0, 6)
+
+
+def _normalize_imported_block_colors(
+    doc: ezdxf.EzDxf,
+    block_names: set[str],
+) -> None:
+    for block_name in sorted(block_names):
+        for entity in doc.blocks[block_name]:
+            if entity.dxf.hasattr("true_color"):
+                del entity.dxf.true_color
+            if int(entity.dxf.get("color", 256)) not in {0, 256}:
+                entity.dxf.color = 0
 
 
 def _add_symbol_blocks(
@@ -335,9 +377,12 @@ def _add_symbol_blocks(
             )
         rotations = sorted(set(rotations_by_symbol[symbol]))
         for index, rotation in enumerate(rotations):
+            existing_blocks = {block.name for block in doc.blocks}
             importer = Importer(matching_libraries[0], doc)
             imported_name = importer.import_block(symbol, rename=True)
             importer.finalize()
+            imported_blocks = {block.name for block in doc.blocks} - existing_blocks
+            _normalize_imported_block_colors(doc, imported_blocks)
             imported_block = doc.blocks[imported_name]
             texts = list(imported_block.query("TEXT MTEXT"))
             if index == 0 and not texts:
@@ -378,10 +423,10 @@ def _entity_attribs(
     layer: str | None = None,
 ) -> dict[str, Any]:
     return {
-        "layer": layer or str(record["layer"]),
-        "linetype": str(record.get("linetype", "BYLAYER")),
+        "layer": layer or _render_layer(record),
+        "linetype": "BYLAYER",
         "ltscale": float(record.get("linetype_scale", 1.0)),
-        "color": int(record.get("color", 256)),
+        "color": 256,
         "lineweight": int(record.get("lineweight", -1)),
     }
 
@@ -409,14 +454,9 @@ def _add_modelspace_entities(
 
     for placement in layout_data["device_placements"]:
         layer = (
-            "SLD_TBD"
+            "SLD_TBD_DASHED"
             if placement.get("status") in {"spare", "future"}
             else "SLD_DEVICES"
-        )
-        linetype = (
-            "SLD_DASHED"
-            if placement.get("status") in {"spare", "future"}
-            else "BYLAYER"
         )
         for device in placement["devices"]:
             space.add_blockref(
@@ -427,7 +467,8 @@ def _add_modelspace_entities(
                 dxfattribs={
                     "layer": layer,
                     "rotation": float(device["rotation"]),
-                    "linetype": linetype,
+                    "linetype": "BYLAYER",
+                    "color": 256,
                 },
             )
     for transformer in layout_data["transformers"]:
@@ -442,26 +483,32 @@ def _add_modelspace_entities(
             dxfattribs={
                 "layer": "SLD_DEVICES",
                 "rotation": float(transformer.get("rotation", 0.0)),
+                "linetype": "BYLAYER",
+                "color": 256,
             },
         )
-
     for wire in layout_data["wires"]:
         space.add_line(
             tuple(wire["start"]),
             tuple(wire["end"]),
             dxfattribs={
-                "layer": str(wire.get("layer", "SLD_WIRES")),
-                "linetype": str(wire.get("linetype", "BYLAYER")),
+                "layer": _wire_layer(wire),
+                "linetype": "BYLAYER",
+                "color": 256,
             },
         )
     for junction in layout_data["junctions"]:
         if not junction.get("filled", False):
             continue
         hatch = space.add_hatch(
-            color=2,
-            dxfattribs={"layer": "SLD_JUNCTIONS"},
+            color=256,
+            dxfattribs={
+                "layer": "SLD_JUNCTIONS",
+                "linetype": "BYLAYER",
+                "color": 256,
+            },
         )
-        hatch.set_solid_fill(color=2)
+        hatch.set_solid_fill(color=256)
         hatch.paths.add_edge_path().add_arc(
             tuple(junction["position"]),
             radius=float(junction["radius_mm"]),
@@ -470,7 +517,7 @@ def _add_modelspace_entities(
         )
 
     for record in layout_data["template_entities"]:
-        attribs = _entity_attribs(record)
+        attribs = _entity_attribs(record, layer=_render_layer(record))
         entity_type = record["type"]
         if entity_type == "POINT":
             space.add_point(tuple(record["position"]), dxfattribs=attribs)
@@ -511,6 +558,8 @@ def _add_modelspace_entities(
             "layer": str(record["layer"]),
             "style": text_style,
             "rotation": float(record["rotation_degrees"]),
+            "linetype": "BYLAYER",
+            "color": 256,
         }
         position = tuple(record["insert"])
         if record["entity_type"] == "MTEXT":
@@ -562,30 +611,31 @@ def _add_viewport(
     denominator: float,
 ) -> Any:
     left, bottom, right, top = _FREE_AREA_MM
-    drawing_width = right - left
-    drawing_height = top - bottom
     center_x = (left + right) / 2.0
     center_y = (bottom + top) / 2.0
+    paper_width, paper_height = _viewport_paper_size()
     model_width = float(bounds[2]) - float(bounds[0])
     model_height = float(bounds[3]) - float(bounds[1])
     if model_width <= 0.0 or model_height <= 0.0:
         raise DrawingError("layout drawing bounds must have positive width and height")
-    paper_width = model_width / denominator
-    paper_height = model_height / denominator
-    if paper_width > drawing_width + 1e-6 or paper_height > drawing_height + 1e-6:
+    view_width = paper_width * denominator
+    view_height = paper_height * denominator
+    if model_width > view_width + 1e-6 or model_height > view_height + 1e-6:
         raise DrawingError(
-            f"viewport at 1:{denominator:g} exceeds the A1 free area"
+            f"drawing bounds do not fit the A1 viewport at 1:{denominator:g}"
         )
-    return layout.add_viewport(
+    viewport = layout.add_viewport(
         center=(center_x, center_y),
         size=(paper_width, paper_height),
         view_center_point=(
             (float(bounds[0]) + float(bounds[2])) / 2.0,
             (float(bounds[1]) + float(bounds[3])) / 2.0,
         ),
-        view_height=model_height,
+        view_height=view_height,
         dxfattribs={"layer": "SLD_VIEWPORT"},
     )
+    viewport.dxf.flags = int(viewport.dxf.get("flags", 0)) | _VIEWPORT_LOCK_FLAG
+    return viewport
 
 
 def _add_title_status(
@@ -618,6 +668,8 @@ def _add_title_status(
             "height": 3.0,
             "style": text_style,
             "layer": "SLD_TBD",
+            "linetype": "BYLAYER",
+            "color": 256,
         },
     )
 
@@ -642,7 +694,8 @@ def _validate_document(
     lines = [
         entity
         for entity in modelspace.query("LINE")
-        if entity.dxf.layer in {"SLD_WIRES", "SLD_BUSBARS"}
+        if entity.dxf.layer
+        in {"SLD_WIRES", "SLD_BUSBARS", "SLD_TBD_DASHED_WIRES"}
     ]
     texts = list(modelspace.query("TEXT MTEXT"))
     junctions = list(modelspace.query("HATCH[layer=='SLD_JUNCTIONS']"))
@@ -698,6 +751,49 @@ def _validate_document(
     if undefined_layers:
         errors.append(f"used layers are undefined: {', '.join(undefined_layers)}")
 
+    for entity in modelspace:
+        if entity.dxftype() not in {"LINE", "HATCH", "TEXT", "MTEXT", "INSERT"}:
+            continue
+        if entity.dxf.hasattr("true_color"):
+            errors.append(
+                f"model-space {entity.dxftype()} has an explicit true_color"
+            )
+        if int(entity.dxf.get("color", 256)) != 256:
+            errors.append(
+                f"model-space {entity.dxftype()} color is not BYLAYER"
+            )
+        if str(entity.dxf.get("linetype", "BYLAYER")).upper() != "BYLAYER":
+            errors.append(
+                f"model-space {entity.dxftype()} linetype is not BYLAYER"
+            )
+
+    sld_layer_colors = {}
+    for layer in doc.layers:
+        name = str(layer.dxf.name)
+        if not name.startswith("SLD_"):
+            continue
+        color = int(layer.dxf.color)
+        sld_layer_colors[name] = color
+        if color != 7:
+            errors.append(f"SLD layer {name!r} color is {color}, expected 7")
+
+    symbol_blocks = sorted(
+        name
+        for name in (block.name for block in doc.blocks)
+        if name.startswith(("legend-", "draft-"))
+    )
+    for block_name in symbol_blocks:
+        for entity in doc.blocks[block_name]:
+            if entity.dxf.hasattr("true_color"):
+                errors.append(
+                    f"symbol block {block_name!r} contains explicit true_color"
+                )
+            color = int(entity.dxf.get("color", 256))
+            if color not in {0, 256}:
+                errors.append(
+                    f"symbol block {block_name!r} has fixed ACI color {color}"
+                )
+
     for text in texts:
         rotation = float(text.dxf.get("rotation", 0.0)) % 360.0
         if rotation > 180.0:
@@ -732,10 +828,37 @@ def _validate_document(
 
     viewport = doc.entitydb.get(viewport_handle)
     visible_bounds = None
+    paper_bounds = None
+    paper_center_mm = None
+    view_center_mm = None
+    viewport_locked = False
     if viewport is None or viewport.dxftype() != "VIEWPORT":
         errors.append("the drawing viewport is missing")
     else:
+        paper_center = viewport.dxf.center
+        paper_center_mm = [float(paper_center.x), float(paper_center.y)]
+        paper_width = float(viewport.dxf.width)
+        paper_height = float(viewport.dxf.height)
+        paper_bounds = [
+            float(paper_center.x) - paper_width / 2.0,
+            float(paper_center.y) - paper_height / 2.0,
+            float(paper_center.x) + paper_width / 2.0,
+            float(paper_center.y) + paper_height / 2.0,
+        ]
+        left, bottom, right, top = _FREE_AREA_MM
+        if (
+            paper_bounds[0] < left - 1e-6
+            or paper_bounds[1] < bottom - 1e-6
+            or paper_bounds[2] > right + 1e-6
+            or paper_bounds[3] > top + 1e-6
+        ):
+            errors.append("the paper-space viewport lies outside the A1 free area")
+        flags = int(viewport.dxf.get("flags", 0))
+        viewport_locked = bool(flags & _VIEWPORT_LOCK_FLAG)
+        if not viewport_locked:
+            errors.append("the paper-space viewport display is not locked")
         center = viewport.dxf.view_center_point
+        view_center_mm = [float(center.x), float(center.y)]
         view_height = float(viewport.dxf.view_height)
         view_width = view_height * float(viewport.dxf.width) / float(
             viewport.dxf.height
@@ -746,6 +869,32 @@ def _validate_document(
             float(center.x) + view_width / 2.0,
             float(center.y) + view_height / 2.0,
         ]
+        drawing_bounds = layout_data.get("drawing_bounds_mm")
+        if drawing_bounds is None:
+            drawing_bounds = layout_data.get("quality_metrics", {}).get(
+                "drawing_bounds_mm"
+            )
+        if drawing_bounds:
+            expected_center = (
+                (float(drawing_bounds[0]) + float(drawing_bounds[2])) / 2.0,
+                (float(drawing_bounds[1]) + float(drawing_bounds[3])) / 2.0,
+            )
+            if (
+                abs(float(center.x) - expected_center[0]) > 1e-5
+                or abs(float(center.y) - expected_center[1]) > 1e-5
+            ):
+                errors.append(
+                    "the viewport view center is not centered on the drawing bounds"
+                )
+        if drawing_bounds and (
+            drawing_bounds[0] < visible_bounds[0] - 1e-5
+            or drawing_bounds[1] < visible_bounds[1] - 1e-5
+            or drawing_bounds[2] > visible_bounds[2] + 1e-5
+            or drawing_bounds[3] > visible_bounds[3] + 1e-5
+        ):
+            errors.append(
+                "the viewport visible bounds do not contain the layout drawing bounds"
+            )
         extents = bbox.extents(modelspace, fast=False)
         if not extents.has_data:
             errors.append("model space has no measurable drawing extents")
@@ -794,6 +943,12 @@ def _validate_document(
         "actual_counts": actual_counts,
         "referenced_blocks": referenced_blocks,
         "used_layers": sorted(used_layers),
+        "sld_layer_colors": dict(sorted(sld_layer_colors.items())),
+        "symbol_blocks": symbol_blocks,
+        "viewport_paper_center_mm": paper_center_mm,
+        "viewport_view_center_mm": view_center_mm,
+        "viewport_paper_bounds_mm": paper_bounds,
+        "viewport_display_locked": viewport_locked,
         "viewport_visible_bounds_mm": visible_bounds,
         "project_title_filled": project_title_filled,
         "template_entity_counts_by_type": template_snapshot["counts_by_type"],
@@ -827,6 +982,7 @@ def _write_report(
         "sheet_fit_mode": layout_report.get("sheet_fit_mode", "enforce"),
         "layout_errors": layout_report.get("errors", []),
         "layout_warnings": layout_report.get("warnings", []),
+        "warnings": [],
         "drawing_markings": (
             (["NOT FITTING THE SHEET"] if metrics.get("sheet_fits") is False else [])
             + (["DIAGNOSTIC DRAWING"] if diagnostic_draw else [])
@@ -868,6 +1024,7 @@ def _write_report(
                 "aci_color": color,
                 "lineweight_mm": lineweight / 100.0,
                 "plot": name != "SLD_VIEWPORT",
+                "linetype": _LAYER_LINETYPES.get(name, "CONTINUOUS"),
             }
             for name, (color, lineweight) in sorted(_LAYER_STYLES.items())
         },
@@ -973,10 +1130,11 @@ def generate_drawing(
     used_layers = _used_layers(layout_data)
     if is_preview or layout_failed:
         used_layers.add("SLD_TBD")
-    _ensure_layers(doc, used_layers)
     _ensure_dashed_linetype(doc, layout_data)
+    _ensure_layers(doc, used_layers)
     text_style = _text_style(doc)
     _add_modelspace_entities(doc, layout_data, text_style)
+    _ensure_sld_layer_colors(doc)
     viewport = _add_viewport(doc, layout, drawing_bounds, viewport_scale)
     preview_label = _scale_label(viewport_scale) if is_preview else None
     _add_title_status(
@@ -1040,21 +1198,38 @@ def generate_drawing(
         else "failed"
     )
     report["project_title_filled"] = validation["project_title_filled"]
+    report["layer_styles"] = {
+        name: {
+            "aci_color": color,
+            "lineweight_mm": (
+                float(reopened.layers.get(name).dxf.lineweight) / 100.0
+            ),
+            "plot": bool(reopened.layers.get(name).dxf.plot),
+            "linetype": str(reopened.layers.get(name).dxf.linetype),
+        }
+        for name, color in validation["sld_layer_colors"].items()
+    }
     report["not_for_issue"] = bool(
         is_preview or layout_failed or actual_text_height < 2.0
     )
+    if smallest_text_height < 2.0:
+        report["warnings"].append(
+            "smallest text height on paper is "
+            f"{smallest_text_height:.3f} mm at {_scale_label(viewport_scale)}, "
+            "below 2.0 mm"
+        )
     report["viewport"] = {
-        "paper_center_mm": [
-            round(float(viewport.dxf.center.x), 6),
-            round(float(viewport.dxf.center.y), 6),
-        ],
+        "paper_center_mm": validation["viewport_paper_center_mm"],
+        "view_center_model_mm": validation["viewport_view_center_mm"],
         "paper_size_mm": [
             round(float(viewport.dxf.width), 6),
             round(float(viewport.dxf.height), 6),
         ],
         "visible_model_bounds_mm": validation["viewport_visible_bounds_mm"],
+        "paper_bounds_mm": validation["viewport_paper_bounds_mm"],
         "border_layer": "SLD_VIEWPORT",
         "border_plotted": False,
+        "display_locked": validation["viewport_display_locked"],
     }
     report["dxf_entity_counts"] = validation["actual_counts"]
     report["dxf_version"] = reopened.dxfversion
