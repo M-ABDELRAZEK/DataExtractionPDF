@@ -394,6 +394,11 @@ def test_real_station_viewport_contains_full_drawing(tmp_path, template_dxf):
     )
 
     assert drawing_path is not None
+    assert report["viewport_scale"] == {
+        "denominator": 10.0,
+        "is_preview": False,
+        "scale": "1:10",
+    }
     layout_data = json.loads(
         (tmp_path / "real-station" / "layout" / "layout.json").read_text(
             encoding="utf-8"
@@ -402,14 +407,21 @@ def test_real_station_viewport_contains_full_drawing(tmp_path, template_dxf):
     _assert_viewport_contains_drawing(report, layout_data)
 
 
+@pytest.mark.parametrize(
+    ("bay_count", "expected_scale"),
+    [(18, 12.5), (22, 15.0), (40, 25.0)],
+    ids=("fits-at-12.5", "fits-at-15", "fits-at-25"),
+)
 def test_wide_station_chooses_smallest_fitting_preview_scale(
     tmp_path,
     template_dxf,
+    bay_count,
+    expected_scale,
 ):
     _, _, report = _draw(
         tmp_path,
         template_dxf,
-        _single_outgoing_model(bay_count=40),
+        _single_outgoing_model(bay_count=bay_count),
         scale="auto",
         sheet_fit="report",
     )
@@ -425,12 +437,13 @@ def test_wide_station_chooses_smallest_fitting_preview_scale(
         (bounds[2] - bounds[0]) / paper_width,
         (bounds[3] - bounds[1]) / paper_height,
     )
-    expected_scale = next(
+    smallest_fitting_scale = next(
         scale for scale in _PREVIEW_SCALES if scale + 1e-9 >= required
     )
 
     assert report["viewport_scale"]["is_preview"] is True
-    assert report["viewport_scale"]["denominator"] == expected_scale
+    assert expected_scale == smallest_fitting_scale
+    assert report["viewport_scale"]["denominator"] == smallest_fitting_scale
 
 
 def test_cli_accepts_writer_options(tmp_path, template_dxf, capsys):
