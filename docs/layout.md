@@ -60,9 +60,12 @@ the command exits nonzero and includes the report path and failed checks.
 - Voltage levels are ordered by nominal `kv`, highest first. Busbars follow
   their model order; sections are placed left to right in their declared order
   and aligned across busbars where possible.
-- Bays stay in model order within their anchored section. The current layout
-  preserves model order except where paired transformer alignment requires a
-  different slot order; any such reordering and its reason are reported.
+- Bays stay in model order within their anchored section except where paired
+  transformer alignment requires a different slot order. If a section has one
+  paired transformer bay, that bay is placed after the unpaired bays on both
+  voltage levels; the unpaired bays retain their relative order. Any such
+  reordering and its reason are reported. Sections with multiple paired
+  transformer bays keep their existing order.
 - Bay slot spacing is computed from the actual generated template extents plus
   drawing clearance. The target bay pitch is 8 breaker heights, with a ±30%
   band. Double-busbar spacing targets 1.3 breaker heights, bay height targets
@@ -79,7 +82,11 @@ the command exits nonzero and includes the report path and failed checks.
 - Each bay uses only its declared `bus_connections`. Selector-bank templates
   create one selector for each declared connection. Bays connected to
   differently indexed sections on different busbars retain those connections;
-  section alignment does not create or remove a connection.
+  section alignment does not create or remove a connection. With multiple
+  busbar connections, the selector outputs form a compact fork: one vertical
+  stem reaches a fork junction, and each selector branch has a short jog at
+  that junction. The obsolete horizontal runs at selector outputs are removed;
+  selector-to-busbar connectivity is rebuilt from the final coordinates.
 - Transformer bays face toward their paired voltage level. Other feeder bays
   face away from the adjacent level. Each transformer is inserted once, using
   the separate transformer template and explicit HV/LV terminal mapping. Its
@@ -96,16 +103,20 @@ the command exits nonzero and includes the report path and failed checks.
   its own clear orthogonal route track.
 - Wires are orthogonal. Crossings without a junction remain separate;
   connection dots are emitted only for declared bus connections and template
-  tap points. Collinear overlapping wires are rejected.
+  tap points. The sole un-dotted crossing exception is a vertical selector
+  branch crossing a non-target busbar at 90 degrees; a dot at that crossing or
+  any other wire crossing fails validation. Collinear overlapping wires are
+  rejected.
 - Spare and future bays keep their model-derived slots and use dashed device
   geometry and wires. TBD template details remain on the `SLD_TBD` layer.
 - Station layouts show the wrapped bay `name`, falling back to its model `id`,
   and do not invent device tags from IDs or roles. `tagged_device_count` in
   the report records explicit tag fields present in resolved device records.
-  Device-role captions are omitted by default; pass `--device-captions` to
-  restore them. Template previews keep their captions. Placeholder labels are
-  shortened to `DETAILS TBD` in station layouts while their dashed TBD boxes
-  remain.
+  Device-role captions are omitted by default except selector captions, which
+  remain visible to identify each busbar branch; pass `--device-captions` to
+  restore all device captions. Template previews keep their captions.
+  Placeholder labels are shortened to `DETAILS TBD` in station layouts while
+  their dashed TBD boxes remain.
 - Every layout is marked `DRAFT`. Text heights are in paper millimetres and become model height by
   multiplying by the selected scale denominator. Label wrapping is applied
   before spacing is calculated, so a long model ID does not force an
@@ -152,14 +163,17 @@ belong in the Python layout code.
   footprint-envelope empty-space ratio of at most 0.85. The report provides
   per-bay wire-length median, p90, and maximum in breaker-height units (`H`),
   both overall and by routing class. Every bay uses the geometry-based cap
-  `55H + 1.25 × horizontal connection span in H`; the 55H ordinary budget
+  `55H + 1.25 × horizontal connection span in H`, plus the selector-fork path
+  allowance where applicable. That allowance is the sum of vertical distances
+  from declared bus points to the fork junction. The 55H ordinary budget
   retains about 15% margin over the supplied 47H real-model observation, while
   the added span term accounts for the required lateral run between declared
   bus connection points. This avoids fixed, section-width-dependent allowances
-  for misaligned bays. The report includes each bay's span, cap, and actual/cap
-  ratio. A deliberate detour beyond its calculated cap fails the quality check.
-  Wire length includes the template conductor and routed bus/transformer
-  connection, so these are layout-geometry limits, not electrical cable lengths.
+  for misaligned bays. The report includes each bay's span, fork allowance,
+  cap, and actual/cap ratio. A deliberate detour beyond its calculated cap
+  fails the quality check. Wire length includes the template conductor and
+  routed bus/transformer connection, so these are layout-geometry limits, not
+  electrical cable lengths.
   Across all 200 fixed-seed synthetic stations, every layout passed. Across
   903 bay routes, actual length had median 11.61H, p90 46.99H, and maximum
   115.31H. Ordinary routes had median 11.61H, p90 and maximum 46.99H; adjacent

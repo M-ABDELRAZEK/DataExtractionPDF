@@ -1,5 +1,6 @@
 import copy
 import json
+from collections import Counter
 from pathlib import Path
 
 import ezdxf
@@ -280,6 +281,59 @@ def test_writes_valid_dxf_for_station_topologies(
     )
     _assert_viewport_contains_drawing(report, layout_data)
     _assert_sld_output_is_bylayer_black(reopened, report)
+
+
+def test_sld_entities_stay_in_modelspace_and_paperspace_keeps_template_status_viewport(
+    tmp_path,
+    template_dxf,
+):
+    source = ezdxf.readfile(template_dxf)
+    source_layout = source.layouts.get("Layout1")
+    source_entity_counts = Counter(
+        entity.dxftype() for entity in source_layout
+    )
+    drawing_path, _, report = _draw(
+        tmp_path,
+        template_dxf,
+        _single_outgoing_model(),
+        scale="1:1",
+        sheet_fit="report",
+    )
+    drawing = ezdxf.readfile(drawing_path)
+    paper = drawing.layouts.get("Layout1")
+    status_text = [
+        entity
+        for entity in paper.query("MTEXT")
+        if "NOT FOR ISSUE" in entity.text
+    ]
+    viewports = list(paper.query("VIEWPORT"))
+    generated_viewports = [
+        entity for entity in viewports if entity.dxf.layer == "SLD_VIEWPORT"
+    ]
+    paper_template_counts = Counter(
+        entity.dxftype()
+        for entity in paper
+        if entity not in status_text and entity not in generated_viewports
+    )
+    paper_sld_entities = [
+        entity for entity in paper if entity.dxf.layer.startswith("SLD_")
+    ]
+    model_sld_entities = [
+        entity
+        for entity in drawing.modelspace()
+        if entity.dxf.layer.startswith("SLD_")
+    ]
+
+    assert report["status"] == "passed"
+    assert len(status_text) == 1
+    assert len(generated_viewports) == 1
+    assert len(viewports) == source_entity_counts["VIEWPORT"] + 1
+    assert paper_template_counts == source_entity_counts
+    assert model_sld_entities
+    assert {entity.dxf.handle for entity in paper_sld_entities} == {
+        status_text[0].dxf.handle,
+        generated_viewports[0].dxf.handle,
+    }
 
 
 @pytest.mark.parametrize(

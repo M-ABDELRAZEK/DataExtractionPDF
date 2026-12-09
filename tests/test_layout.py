@@ -1068,6 +1068,7 @@ def test_bay_slot_spacing_comes_from_template_bounds_not_a_fixed_pitch(
         "symbol",
         "transformer track",
         "coupler symbol",
+        "bay group envelope",
     }
 
 
@@ -1294,6 +1295,152 @@ def test_coupler_labels_are_placed_after_selector_bank_routes(tmp_path):
     assert layout["checks"]["no_wire_text_overlaps"]
     assert report["quality_metrics"]["scale_denominator"] > 1.0
     assert report["quality_metrics"]["text_height_paper_mm"] == pytest.approx(2.0)
+
+
+def _selector_connection_station(connection_count: int) -> dict:
+    model = _random_dense_gis_station(random.Random(6))
+    level = model["voltage_levels"][0]
+    bay = next(bay for bay in level["bays"] if bay["id"] == "synthetic-line-primary")
+    section_id = bay["bus_connections"][0]["section_id"]
+    bay["bus_connections"] = [
+        {"busbar_id": "hv-bus-a", "section_id": section_id},
+        {"busbar_id": "hv-bus-b", "section_id": section_id},
+    ][:connection_count]
+    if connection_count == 3:
+        level["arrangement"] = "multiple_busbar"
+        level["busbars"].append(
+            {
+                "id": "hv-bus-c",
+                "sections": copy.deepcopy(level["busbars"][0]["sections"]),
+            }
+        )
+        bay["bus_connections"].append(
+            {"busbar_id": "hv-bus-c", "section_id": section_id}
+        )
+    validate_station_model(model)
+    return model
+
+
+@pytest.mark.parametrize("connection_count", [1, 2, 3])
+def test_selector_bank_fork_topology_matches_declared_bus_connections(
+    tmp_path,
+    connection_count,
+):
+    model = _selector_connection_station(connection_count)
+    model_path = _write_station(tmp_path, model)
+    layout, _, report = build_layout(
+        model,
+        model_path,
+        usable_area_mm=(10_000.0, 10_000.0),
+        scale="1:10",
+    )
+
+    bay_id = "synthetic-line-primary"
+    placement = next(
+        item for item in layout["device_placements"] if item["id"] == bay_id
+    )
+    selectors = [
+        device
+        for device in placement["devices"]
+        if device["role"].startswith("SELECTOR DS")
+    ]
+    branch_wires = [
+        wire
+        for wire in layout["wires"]
+        if wire.get("owner") == bay_id and wire.get("kind") == "selector_branch"
+    ]
+    selector_labels = [
+        text
+        for text in layout["text_bounds"]
+        if text.get("owner") == bay_id
+        and " ".join(text.get("text", "").split()).startswith("SELECTOR DS")
+    ]
+    forks = [
+        junction
+        for junction in layout["junctions"]
+        if junction.get("owner") == bay_id
+        and junction.get("role") == "selector_fork"
+    ]
+
+    assert report["status"] == "passed"
+    assert len(selectors) == connection_count
+    assert len(selector_labels) == connection_count
+    assert layout["checks"]["no_unexpected_wire_crossings"]
+    if connection_count == 1:
+        assert len(branch_wires) == 1
+        assert not forks
+    else:
+        assert len(branch_wires) == connection_count
+        assert len(forks) == 1
+        assert report["checks"]["no_unexpected_wire_crossings"][
+            "allowed_selector_busbar_crossings"
+        ] >= (1 if connection_count == 2 else 3)
+
+
+def test_selector_busbar_crossing_exception_requires_non_target_busbar_and_no_dot(
+    tmp_path,
+):
+    model = _selector_connection_station(2)
+    model_path = _write_station(tmp_path, model)
+    layout, _, report = build_layout(
+        model,
+        model_path,
+        usable_area_mm=(10_000.0, 10_000.0),
+        scale="1:10",
+    )
+    branch = crossing_busbar = None
+    crossing = None
+    for candidate in layout["wires"]:
+        if candidate.get("kind") != "selector_branch":
+            continue
+        for busbar in layout["wires"]:
+            if (
+                busbar.get("kind") == "busbar"
+                and busbar.get("busbar_id") != candidate["target_busbar_id"]
+                and math.isclose(
+                    busbar["start"][1], busbar["end"][1], abs_tol=1e-7
+                )
+                and min(busbar["start"][0], busbar["end"][0])
+                < candidate["start"][0]
+                < max(busbar["start"][0], busbar["end"][0])
+                and min(candidate["start"][1], candidate["end"][1])
+                < busbar["start"][1]
+                < max(candidate["start"][1], candidate["end"][1])
+            ):
+                branch = candidate
+                crossing_busbar = busbar
+                crossing = [
+                    candidate["start"][0],
+                    busbar["start"][1],
+                ]
+                break
+        if branch is not None:
+            break
+    assert branch is not None and crossing_busbar is not None and crossing is not None
+
+    invalid_target = copy.deepcopy(layout)
+    invalid_branch = next(
+        wire
+        for wire in invalid_target["wires"]
+        if wire.get("kind") == "selector_branch"
+        and wire.get("owner") == branch["owner"]
+        and wire.get("target_busbar_id") == branch["target_busbar_id"]
+    )
+    invalid_branch["target_busbar_id"] = crossing_busbar["busbar_id"]
+    assert not validate_layout_data(invalid_target)[
+        "no_unexpected_wire_crossings"
+    ]["passed"]
+
+    invalid_dot = copy.deepcopy(layout)
+    invalid_dot["junctions"].append(
+        {"owner": branch["owner"], "kind": "tap", "position": crossing}
+    )
+    assert not validate_layout_data(invalid_dot)[
+        "no_unexpected_wire_crossings"
+    ]["passed"]
+    assert report["checks"]["no_unexpected_wire_crossings"][
+        "allowed_selector_busbar_crossings"
+    ] >= 1
 
 
 @pytest.mark.parametrize(
