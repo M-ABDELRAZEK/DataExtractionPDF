@@ -46,13 +46,24 @@ def _synthetic_template(path: Path, version: str = "R2018") -> Path:
     )
     titleblock.add_line((665.0, 185.0), (810.0, 185.0))
     titleblock.add_line((665.0, 210.0), (810.0, 210.0))
-    titleblock.add_attdef(
+    title_definition = titleblock.add_attdef(
         "PROJECT_TITLE",
         insert=(670.0, 200.0),
         text="Project Title here",
-        height=3.0,
+        height=3.5,
         dxfattribs={"prompt": "Project title"},
     )
+    definition_mtext = titleblock.add_mtext(
+        "Project Title here",
+        dxfattribs={
+            "insert": (670.0, 200.0),
+            "char_height": 3.5,
+            "width": 143.0,
+            "layer": "0",
+        },
+    )
+    title_definition.embed_mtext(definition_mtext, graphic_properties=False)
+    title_definition.dxf.text = "Project Title here"
     titleblock.add_attdef(
         "DRAWING_NO",
         insert=(670.0, 190.0),
@@ -61,12 +72,23 @@ def _synthetic_template(path: Path, version: str = "R2018") -> Path:
         dxfattribs={"prompt": "Drawing number"},
     )
     title_insert = layout.add_blockref("TITLEBLOCK_A1", (0.0, 0.0))
-    title_insert.add_attrib(
+    title_attribute = title_insert.add_attrib(
         "PROJECT_TITLE",
-        "",
+        "Project Title here",
         insert=(670.0, 200.0),
-        dxfattribs={"height": 3.0},
+        dxfattribs={"height": 3.5},
     )
+    attribute_mtext = layout.add_mtext(
+        "Project Title here",
+        dxfattribs={
+            "insert": (670.0, 200.0),
+            "char_height": 3.5,
+            "width": 143.0,
+            "layer": "0",
+        },
+    )
+    title_attribute.embed_mtext(attribute_mtext, graphic_properties=False)
+    title_attribute.dxf.text = "Project Title here"
     title_insert.add_attrib(
         "DRAWING_NO",
         "",
@@ -490,10 +512,27 @@ def test_replaces_project_title_without_duplicate_or_overflow(
         for attrib in insert.attribs
         if attrib.dxf.tag == "PROJECT_TITLE"
     )
+    title_definition = next(
+        definition
+        for definition in drawing.blocks["TITLEBLOCK_A1"].query("ATTDEF")
+        if definition.dxf.tag == "PROJECT_TITLE"
+    )
 
     assert len(visible_titles) == 1
     assert static_title.dxf.text == title
     assert title_attribute.dxf.text == title
+    assert title_attribute.has_embedded_mtext_entity
+    assert title_definition.dxf.text == title
+    assert title_definition.has_embedded_mtext_entity
+    assert " ".join(title_attribute.plain_mtext(fast=False).split()) == title
+    assert " ".join(title_definition.plain_mtext(fast=False).split()) == title
+    assert "\\P" in title_attribute.virtual_mtext_entity().text
+    title_mtext = title_attribute.virtual_mtext_entity()
+    assert title_mtext.dxf.width <= cell_width
+    assert all(
+        len(line) * title_mtext.dxf.char_height * 0.6 <= title_mtext.dxf.width
+        for line in title_attribute.plain_mtext(fast=False).splitlines()
+    )
     assert int(title_attribute.dxf.flags) & 1
     for key in ("insert", "height", "layer", "style", "halign", "valign"):
         if key in original_attributes:
@@ -516,6 +555,18 @@ def test_replaces_project_title_without_duplicate_or_overflow(
     assert report["project_title_filled"] is True
     assert report["validation"]["visible_project_title_count"] == 1
     assert report["validation"]["template_default_title_count"] == 0
+    assert report["validation"]["raw_embedded_mtext_values"]
+    assert {
+        "place": "TITLEBLOCK_A1.ATTRIB:PROJECT_TITLE",
+        "type": "ATTRIB",
+        "handle": title_attribute.dxf.handle,
+        "embedded_mtext_updated": True,
+    } in report["project_title_updated_places"]
+    assert any(
+        place["place"] == "TITLEBLOCK_A1.ATTDEF"
+        and place["embedded_mtext_updated"]
+        for place in report["project_title_updated_places"]
+    )
     assert {
         "type": "TEXT",
         "handle": original.dxf.handle,
@@ -540,6 +591,63 @@ def test_omitting_project_title_preserves_template_default(
     assert report["project_title"] is None
     assert report["project_title_filled"] is False
     assert report["validation"]["project_title_filled"] is False
+    title_attribute = next(
+        attrib
+        for insert in drawing.layouts.get("Layout1").query("INSERT")
+        if insert.dxf.name == "TITLEBLOCK_A1"
+        for attrib in insert.attribs
+        if attrib.dxf.tag == "PROJECT_TITLE"
+    )
+    title_definition = next(
+        definition
+        for definition in drawing.blocks["TITLEBLOCK_A1"].query("ATTDEF")
+        if definition.dxf.tag == "PROJECT_TITLE"
+    )
+    assert title_attribute.dxf.text == "Project Title here"
+    assert title_attribute.plain_mtext(fast=False) == "Project Title here"
+    assert title_definition.dxf.text == "Project Title here"
+    assert title_definition.plain_mtext(fast=False) == "Project Title here"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "North Switchyard Project",
+        r"North \P East {Phase 2}",
+    ],
+)
+def test_multiline_project_title_updates_plain_and_embedded_text(
+    tmp_path,
+    template_dxf,
+    title,
+):
+    drawing_path, _, report = _draw(
+        tmp_path,
+        template_dxf,
+        _single_outgoing_model(),
+        scale="1:10",
+        project_title=title,
+    )
+    drawing = ezdxf.readfile(drawing_path)
+    title_attribute = next(
+        attrib
+        for insert in drawing.layouts.get("Layout1").query("INSERT")
+        if insert.dxf.name == "TITLEBLOCK_A1"
+        for attrib in insert.attribs
+        if attrib.dxf.tag == "PROJECT_TITLE"
+    )
+    title_definition = next(
+        definition
+        for definition in drawing.blocks["TITLEBLOCK_A1"].query("ATTDEF")
+        if definition.dxf.tag == "PROJECT_TITLE"
+    )
+
+    assert title_attribute.dxf.text == title
+    assert title_definition.dxf.text == title
+    assert " ".join(title_attribute.plain_mtext(fast=False).split()) == title
+    assert " ".join(title_definition.plain_mtext(fast=False).split()) == title
+    assert report["project_title_filled"] is True
+    assert report["validation"]["passed"] is True
 
 
 @pytest.mark.skipif(
@@ -649,7 +757,12 @@ def test_rejects_templates_older_than_autocad_2018(tmp_path):
 
 @pytest.mark.parametrize(
     "damage",
-    ["missing-insert", "outside-viewport", "missing-block"],
+    [
+        "missing-insert",
+        "outside-viewport",
+        "missing-block",
+        "project-title-embedded",
+    ],
 )
 def test_validation_rejects_damaged_drawing(tmp_path, template_dxf, damage):
     drawing_path, _, _ = _draw(
@@ -679,6 +792,18 @@ def test_validation_rejects_damaged_drawing(tmp_path, template_dxf, damage):
         doc.modelspace().query("INSERT")[0].destroy()
     elif damage == "outside-viewport":
         doc.modelspace().add_line((100000.0, 100000.0), (100001.0, 100001.0))
+    elif damage == "project-title-embedded":
+        attrib = next(
+            attrib
+            for insert in doc.layouts.get("Layout1").query("INSERT")
+            if insert.dxf.name == "TITLEBLOCK_A1"
+            for attrib in insert.attribs
+            if attrib.dxf.tag == "PROJECT_TITLE"
+        )
+        embedded = attrib.virtual_mtext_entity()
+        embedded.text = "Stale title"
+        attrib.set_mtext(embedded, graphic_properties=False)
+        attrib.dxf.text = title or ""
     else:
         block_name = doc.modelspace().query("INSERT")[0].dxf.name
         doc.blocks.delete_block(block_name, safe=False)

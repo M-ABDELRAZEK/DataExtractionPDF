@@ -187,7 +187,7 @@ def _titleblock_insert(layout: Any, doc: ezdxf.EzDxf) -> Any:
 
 def _entity_text(entity: Any) -> str:
     if entity.dxftype() == "MTEXT":
-        return str(entity.text)
+        return str(entity.plain_text(fast=False))
     if entity.dxftype() in {"TEXT", "ATTDEF", "ATTRIB"}:
         return str(entity.dxf.text)
     return ""
@@ -198,6 +198,41 @@ def _set_entity_text(entity: Any, value: str) -> None:
         entity.text = value
     else:
         entity.dxf.text = value
+
+
+def _escape_mtext_text(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+
+
+def _wrapped_mtext_text(text: str, width: float, height: float) -> str:
+    max_chars = max(1, int(width / (height * _TEXT_ADVANCE_FACTOR)))
+    return "\\P".join(
+        _escape_mtext_text(line)
+        for line in textwrap.wrap(
+            text,
+            width=max_chars,
+            break_long_words=True,
+            break_on_hyphens=False,
+        )
+    )
+
+
+def _set_embedded_mtext_title(
+    entity: Any,
+    title: str,
+    cell_width: float,
+) -> bool:
+    if not getattr(entity, "has_embedded_mtext_entity", False):
+        return False
+    embedded = entity.virtual_mtext_entity()
+    height = float(embedded.dxf.char_height)
+    original_width = float(embedded.dxf.width)
+    width = min(original_width, cell_width) if original_width > 0 else cell_width
+    embedded.dxf.width = width
+    embedded.text = _wrapped_mtext_text(title, width, height)
+    entity.set_mtext(embedded, graphic_properties=False)
+    entity.dxf.text = title
+    return True
 
 
 def _title_cell_bounds(
@@ -253,14 +288,7 @@ def _estimate_text_width(text: str, height: float, width_factor: float = 1.0) ->
 def _fit_text_entity(entity: Any, text: str, cell_width: float) -> None:
     if entity.dxftype() == "MTEXT":
         height = float(entity.dxf.char_height)
-        max_chars = max(1, int(cell_width / (height * _TEXT_ADVANCE_FACTOR)))
-        wrapped = textwrap.wrap(
-            text,
-            width=max_chars,
-            break_long_words=True,
-            break_on_hyphens=False,
-        )
-        entity.text = "\\P".join(wrapped)
+        entity.text = _wrapped_mtext_text(text, cell_width, height)
         entity.dxf.width = cell_width
         return
 
@@ -276,9 +304,9 @@ def _replace_project_title(
     layout: Any,
     titleblock: Any,
     title: str | None,
-) -> list[dict[str, str]]:
+) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
     if title is None:
-        return []
+        return [], []
 
     title_entities: list[tuple[Any, bool]] = []
     seen_handles: set[str] = set()
@@ -303,6 +331,7 @@ def _replace_project_title(
             remember(entity, point_in_block=block.name == "TITLEBLOCK_A1")
 
     records = []
+    updated_places: list[dict[str, Any]] = []
     static_paper_title = False
     for entity, point_in_block in title_entities:
         _set_entity_text(entity, title)
@@ -317,6 +346,24 @@ def _replace_project_title(
             {
                 "type": entity.dxftype(),
                 "handle": str(entity.dxf.handle),
+            }
+        )
+        updated_places.append(
+            {
+                "place": (
+                    "TITLEBLOCK_A1.ATTDEF"
+                    if entity.dxftype() == "ATTDEF"
+                    else "paper_space_entity"
+                    if not point_in_block
+                    else "TITLEBLOCK_A1"
+                ),
+                "type": entity.dxftype(),
+                "handle": str(entity.dxf.handle),
+                "embedded_mtext_updated": _set_embedded_mtext_title(
+                    entity,
+                    title,
+                    cell[2] - cell[0],
+                ),
             }
         )
         if not point_in_block or entity.dxftype() in {"TEXT", "MTEXT"}:
@@ -334,8 +381,23 @@ def _replace_project_title(
         else:
             attribute.dxf.flags = int(attribute.dxf.get("flags", 0)) & ~1
         cell = _title_cell_bounds(doc, titleblock, attribute.dxf.insert)
-        _fit_text_entity(attribute, title, cell[2] - cell[0])
-    return records
+        if not _set_embedded_mtext_title(
+            attribute,
+            title,
+            cell[2] - cell[0],
+        ):
+            _fit_text_entity(attribute, title, cell[2] - cell[0])
+        updated_places.append(
+            {
+                "place": "TITLEBLOCK_A1.ATTRIB:PROJECT_TITLE",
+                "type": attribute.dxftype(),
+                "handle": str(attribute.dxf.handle),
+                "embedded_mtext_updated": bool(
+                    attribute.has_embedded_mtext_entity
+                ),
+            }
+        )
+    return records, updated_places
 
 
 def _unfilled_titleblock_fields(
@@ -360,6 +422,32 @@ def _unfilled_titleblock_fields(
                 }
             )
     return sorted(unfilled, key=lambda field: (field["tag"], field["label"]))
+
+
+def _raw_embedded_mtext_texts(raw_dxf_text: str) -> list[str]:
+    lines = raw_dxf_text.splitlines()
+    pairs = [
+        (lines[index].strip(), lines[index + 1])
+        for index in range(0, len(lines) - 1, 2)
+    ]
+    embedded_texts = []
+    for index, (code, value) in enumerate(pairs):
+        if code != "101" or value.strip() != "Embedded Object":
+            continue
+        chunks = []
+        for embedded_code, embedded_value in pairs[index + 1 :]:
+            if embedded_code == "0":
+                break
+            if embedded_code in {"1", "3"}:
+                chunks.append(embedded_value.rstrip())
+        embedded_texts.append("".join(chunks))
+    return embedded_texts
+
+
+def _plain_embedded_mtext(entity: Any) -> str:
+    if not getattr(entity, "has_embedded_mtext_entity", False):
+        return ""
+    return " ".join(entity.plain_mtext(fast=False).split())
 
 
 def _needed_scale(layout_data: dict[str, Any]) -> tuple[float, bool]:
@@ -868,6 +956,8 @@ def _validate_document(
     template_snapshot: dict[str, Any],
     project_title: str | None,
     template_title_entities: list[dict[str, str]] | None = None,
+    project_title_updated_places: list[dict[str, Any]] | None = None,
+    raw_dxf_text: str | None = None,
 ) -> dict[str, Any]:
     errors: list[str] = []
     audit = doc.audit()
@@ -1119,29 +1209,70 @@ def _validate_document(
         for attrib in insert.attribs
         if attrib.dxf.tag.casefold() == "project_title"
     ]
+    title_definitions = [
+        definition
+        for definition in doc.blocks["TITLEBLOCK_A1"].query("ATTDEF")
+        if definition.dxf.tag.casefold() == "project_title"
+    ]
     project_title_filled = False
     title_entity_count = 0
     placeholder_count = 0
+    embedded_mtext_values: list[dict[str, str]] = []
+    raw_embedded_mtext_values: list[str] = []
     if project_title is not None:
-        expected_title = " ".join(project_title.replace("\\P", " ").split())
+        expected_title = " ".join(project_title.split())
         visible_titles = []
         for layout in doc.layouts:
             if layout.name.casefold() == "model":
                 continue
             for entity in layout.query("TEXT MTEXT"):
-                if " ".join(_entity_text(entity).replace("\\P", " ").split()) == expected_title:
+                if " ".join(_entity_text(entity).split()) == expected_title:
                     visible_titles.append(entity)
             for insert in layout.query("INSERT"):
                 for attrib in insert.attribs:
+                    if attrib.dxf.tag.casefold() != "project_title":
+                        continue
+                    embedded_text = _plain_embedded_mtext(attrib)
+                    if embedded_text:
+                        embedded_mtext_values.append(
+                            {
+                                "place": "TITLEBLOCK_A1.ATTRIB:PROJECT_TITLE",
+                                "text": embedded_text,
+                            }
+                        )
+                        if embedded_text != expected_title:
+                            errors.append(
+                                "PROJECT_TITLE ATTRIB embedded MTEXT does not "
+                                "match the requested title"
+                            )
                     if (
                         int(attrib.dxf.get("flags", 0)) & 1 == 0
-                        and " ".join(attrib.dxf.text.replace("\\P", " ").split())
+                        and " ".join(attrib.dxf.text.split())
                         == expected_title
                     ):
                         visible_titles.append(attrib)
         title_entity_count = len(visible_titles)
         if title_values != [project_title]:
             errors.append("PROJECT_TITLE attribute was not filled with the requested title")
+        if [
+            str(definition.dxf.text)
+            for definition in title_definitions
+        ] != [project_title]:
+            errors.append("PROJECT_TITLE ATTDEF was not filled with the requested title")
+        for definition in title_definitions:
+            embedded_text = _plain_embedded_mtext(definition)
+            if embedded_text:
+                embedded_mtext_values.append(
+                    {
+                        "place": "TITLEBLOCK_A1.ATTDEF:PROJECT_TITLE",
+                        "text": embedded_text,
+                    }
+                )
+                if embedded_text != expected_title:
+                    errors.append(
+                        "PROJECT_TITLE ATTDEF embedded MTEXT does not match "
+                        "the requested title"
+                    )
         if title_entity_count != 1:
             errors.append(
                 "expected exactly one visible project title in paper space, "
@@ -1168,12 +1299,70 @@ def _validate_document(
                 == _DEFAULT_PROJECT_TITLE.casefold()
                 for entity in block.query("TEXT MTEXT ATTDEF")
             )
+            placeholder_count += sum(
+                _plain_embedded_mtext(entity).casefold()
+                == _DEFAULT_PROJECT_TITLE.casefold()
+                for entity in block.query("ATTDEF")
+                if entity.has_embedded_mtext_entity
+            )
+        for layout in doc.layouts:
+            if layout.name.casefold() == "model":
+                continue
+            placeholder_count += sum(
+                _plain_embedded_mtext(attrib).casefold()
+                == _DEFAULT_PROJECT_TITLE.casefold()
+                for insert in layout.query("INSERT")
+                for attrib in insert.attribs
+                if attrib.dxf.tag.casefold() == "project_title"
+                and attrib.has_embedded_mtext_entity
+            )
         if placeholder_count:
             errors.append(
                 "template default project title remains in paper space or blocks"
             )
+        if raw_dxf_text is not None:
+            raw_embedded_mtext_values = _raw_embedded_mtext_texts(raw_dxf_text)
+            expected_raw_values = [
+                entity.virtual_mtext_entity().text
+                for entity in title_definitions
+                if entity.has_embedded_mtext_entity
+            ]
+            expected_raw_values.extend(
+                attrib.virtual_mtext_entity().text
+                for layout in doc.layouts
+                if layout.name.casefold() != "model"
+                for insert in layout.query("INSERT")
+                if insert.dxf.name == "TITLEBLOCK_A1"
+                for attrib in insert.attribs
+                if attrib.dxf.tag.casefold() == "project_title"
+                and attrib.has_embedded_mtext_entity
+            )
+            remaining_raw_values = list(raw_embedded_mtext_values)
+            for expected_raw_value in expected_raw_values:
+                try:
+                    remaining_raw_values.remove(expected_raw_value)
+                except ValueError:
+                    errors.append(
+                        "raw DXF embedded MTEXT does not contain the updated "
+                        "PROJECT_TITLE content"
+                    )
+            if any(
+                _DEFAULT_PROJECT_TITLE.casefold() in value.casefold()
+                for value in raw_embedded_mtext_values
+            ):
+                errors.append(
+                    "raw DXF embedded MTEXT still contains the template "
+                    "PROJECT_TITLE default"
+                )
         project_title_filled = (
             title_values == [project_title]
+            and [str(definition.dxf.text) for definition in title_definitions]
+            == [project_title]
+            and all(item["text"] == expected_title for item in embedded_mtext_values)
+            and not any(
+                _DEFAULT_PROJECT_TITLE.casefold() in value.casefold()
+                for value in raw_embedded_mtext_values
+            )
             and title_entity_count == 1
             and placeholder_count == 0
         )
@@ -1194,7 +1383,10 @@ def _validate_document(
         "viewport_display_locked": viewport_locked,
         "viewport_visible_bounds_mm": visible_bounds,
         "project_title_filled": project_title_filled,
+        "project_title_updated_places": project_title_updated_places or [],
         "visible_project_title_count": title_entity_count,
+        "project_title_embedded_mtext_values": embedded_mtext_values,
+        "raw_embedded_mtext_values": raw_embedded_mtext_values,
         "template_title_entity": template_title_entities or [],
         "template_default_title_count": placeholder_count,
         "template_entity_counts_by_type": template_snapshot["counts_by_type"],
@@ -1216,6 +1408,7 @@ def _write_report(
     drawing_written: bool = False,
     unfilled_fields: list[dict[str, str]] | None = None,
     template_title_entities: list[dict[str, str]] | None = None,
+    project_title_updated_places: list[dict[str, Any]] | None = None,
     title_status_layout: dict[str, Any] | None = None,
     dxf_version: str | None = None,
 ) -> dict[str, Any]:
@@ -1241,6 +1434,7 @@ def _write_report(
         "project_title": project_title,
         "project_title_filled": False,
         "template_title_entity": template_title_entities or [],
+        "project_title_updated_places": project_title_updated_places or [],
         "title_status_layout": title_status_layout,
         "unfilled_titleblock_fields": unfilled_fields or [],
         "viewport_scale": (
@@ -1360,7 +1554,7 @@ def generate_drawing(
     titleblock = _titleblock_insert(layout, doc)
     template_snapshot = _snapshot_template(doc)
     unfilled_fields = _unfilled_titleblock_fields(titleblock, doc)
-    template_title_entities = _replace_project_title(
+    template_title_entities, project_title_updated_places = _replace_project_title(
         doc,
         layout,
         titleblock,
@@ -1423,6 +1617,8 @@ def generate_drawing(
         template_snapshot,
         title,
         template_title_entities,
+        project_title_updated_places,
+        drawing_path.read_text(encoding="utf-8", errors="replace"),
     )
     metrics = layout_data["quality_metrics"]
     actual_text_height = float(layout_data["text_height_model_mm"]) / viewport_scale
@@ -1447,6 +1643,7 @@ def generate_drawing(
         drawing_written=True,
         unfilled_fields=unfilled_fields,
         template_title_entities=template_title_entities,
+        project_title_updated_places=project_title_updated_places,
         title_status_layout=title_status_layout,
         dxf_version=source_version,
     )
