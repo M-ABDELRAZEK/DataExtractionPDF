@@ -64,3 +64,88 @@ The repository currently contains two primary subsystems:
 ### Next Steps
 1. Commit and push `feature/cad-work` to `origin` to verify GitHub write permissions and credential flow.
 2. Create a local Python `venv/` (gitignored by `venv/`), install `requirements.txt` + `pytest`, and run baseline tests across `tests/`.
+
+---
+
+## 2026-12-13 — Entry 02: GitHub Sync Verification, Baseline Test Run, and Python 3.12 Migration
+
+### Problem & Objective
+1. Verify collaborator push access on branch `feature/cad-work` without touching `master`.
+2. Establish a clean baseline of the existing automated test suite (`tests/`) prior to any edits.
+3. Resolve Python 3.15 wheel incompatibilities blocking IBM Docling and ONNX-based OCR libraries.
+
+### Design Decisions & Trade-offs
+- **Single sandbox worktree (`D:\Codes\DataExtractionPDF-work`)**: Kept all virtual environment rebuilds and branch work inside one worktree rather than creating additional temporary folders to prevent folder sprawl.
+- **Side-by-side Python 3.12.10 (`winget`)**: Dry-run checks on Python 3.15.3 failed (`scipy 1.18.0` lacked a `cp315-win_amd64` wheel and `onnxruntime` had no Python 3.15 distribution). Installing Python 3.12.10 alongside Python 3.15 enabled prebuilt wheels for all `requirements.txt` packages plus `docling 2.158.0` and `rapidocr-onnxruntime 1.4.4`.
+- **Lightweight CPU PyTorch (`120.9 MB`) first**: Installed standard CPU PyTorch + CPU ONNXRuntime for fast initial accuracy benchmarking (avoiding a ~20-minute ~2.5 GB CUDA download before validating OCR accuracy); GPU (`GTX 1660 SUPER`, `6144 MiB`, driver `617.42`) CUDA PyTorch (`cu126`) remains a one-command drop-in swap inside `venv/` when ready for bulk runs.
+
+### Implementation & Files Changed
+- Pushed `feature/cad-work` (`1a2f118`) to `origin` (`https://github.com/M-ABDELRAZEK/DataExtractionPDF.git`).
+- Installed Python 3.12.10 via `winget` and rebuilt gitignored `D:\Codes\DataExtractionPDF-work\venv`.
+- Installed `requirements.txt`, `pytest 9.2.0`, `pywin32 312`, `docling 2.158.0`, and `rapidocr-onnxruntime 1.4.4`.
+- Zero application source files or test files modified.
+
+### Verification
+- **GitHub push**: `git push -u origin feature/cad-work` exited `0`; `D:\Codes\DataExtractionPDF` remained clean on `master` (`534de5e`).
+- **Baseline test suite (`pytest tests/ -v --tb=short`, pre-existing code at `534de5e`)**:
+  - Result: **177 passed, 5 failed, 1 skipped, 4 xfailed** (187 collected items, 8m 21s).
+  - Fully passing suites: `test_adapter.py` (17/17), `test_station_model.py` (38/38), `test_symbol_library.py` (20/20).
+  - Pre-existing baseline failures:
+    1. `tests/test_bay_templates.py::test_preview_entities_match_the_pre_refactor_geometry_signature` — outdated hardcoded `PREVIEW_GEOMETRY_SHA256` snapshot (functional preview checks passed).
+    2. `tests/test_draw.py::test_wide_station_chooses_smallest_fitting_preview_scale` (`fits-at-12.5`, `fits-at-15`, `fits-at-25`) — current layout fits tighter than legacy test expectations (`<= 1:10` at 18 bays, `12.5` vs `15.0` at 22 bays, `20.0` vs `25.0` at 40 bays).
+    3. `tests/test_layout.py::test_svg_page_uses_drawing_bounds_not_a4` — `699.80279 <= 699.8` (`0.00279 mm` SVG 1-decimal rounding mismatch).
+  - `1 skipped`: `test_real_station_viewport_contains_full_drawing` (external `template-export.dxf` absent).
+  - `4 xfailed`: documented layout edge cases in `test_layout.py`.
+  - Coverage gap: `tests/` covers `cad/` only; `core/` and `gui/` currently have no unit tests.
+- **Python 3.12 environment verification**: Verified clean imports for `docling`, `rapidocr_onnxruntime`, `pymupdf` (`2.2`), `ezdxf` (`1.4.5`), `openpyxl` (`3.1.5`), and `customtkinter` (`6.0.0`).
+
+---
+
+## 2026-12-13 — Entry 03: Watania PTS Scan Audit & Docling OCR Accuracy Benchmarks
+
+### Problem & Objective
+Evaluate whether vanilla IBM Docling (or enhanced local OCR) achieves zero-silent-error accuracy suitable for substation Single Line Diagram (SLD) and General Layout (GLO) engineering data on the real El-Watania 220/66/22 kV GIS PTS contract (`Watania CONTRACT SECTIONS.zip`), before modifying any extraction code.
+
+### Document & Visual Audit (`D:\Codes\Watania CONTRACT SECTIONS.zip`)
+- **100% scanned images**: All **20 PDFs (894 total pages)** contain `0` extractable digital text characters (`avg_chars=0`, `empty == pages`). Sample spec pages are `612 × 792 pt` tiled horizontal JPEG strips at `1184 px` width (~139 DPI); drawing pages (`Sec 17`) are PNG strips (`3520 px` width).
+- **Existing OCR gap**: `core/pdf_processor.py` uses `page.get_textpage_ocr()` (Tesseract), which is not installed on this PC and loses table structure even when installed.
+- **Document role findings (verified by visual PNG inspection)**:
+  - `Sec 2 Specification schedule.pdf` (`2S-2..2S-4`, `2S-6 Particulars And Guarantee`): Contains the actual filled 3-voltage technical tables (`220 kV | 66 kV | 22 kV`), including `√3`, `≤`, `≥`, `5P30,CLX`, merged spanning cells, and a slightly faded right-hand `22 kV` column.
+  - `Sec 16 technical guarantee schedule.pdf` (268 pages): Mostly blank tender bidder forms, scanned **rotated 90° counter-clockwise** inside `rotation=0` portrait PDF pages.
+  - `Sec 17 Drawings.pdf` (20 pages): Scanned conceptual drawings (including General Layout proposal on p.7 and SLD proposal); standard text OCR cannot reliably extract schematic bay topology from raster drawings.
+  - Double-sided blank divider sheets (`Sec 2` pp. 2, 4; `Sec 16` p. 6) contain spiral-binding punch strips along page margins that OCR occasionally misreads as `1 1 1 1`.
+
+### Benchmark Experiments & Measured Accuracy
+All tests ran read-only in scratch/memory on CPU (`AcceleratorOptions(num_threads=6, device="cpu")`, `TableFormerMode.ACCURATE`) without modifying repo code:
+
+1. **Orientation handling on rotated landscape schedules (`Sec 16` pp. 7 & 10)**:
+   - Vanilla Docling (`rotation=0` as stored in PDF): scrambled rows and columns sideways.
+   - With `0/90/270` RapidOCR horizontal-text orientation pre-check: detected `90°` on both pages and produced clean upright Markdown tables (`4.14s/page` warm Docling; `3.62s/page` orientation probe).
+2. **Cell-by-cell accuracy audit on dense 3-voltage tables (`Sec 2` pp. 10, 12, 14) vs. visual ground truth**:
+
+| Ground-Truth Cell | `small @ 2x` (`20.91s/p`) | `medium @ 3x raw` (`47.78s/p`) | `medium @ 3x + autocontrast` (`18.34s/p`) |
+|---|---|---|---|
+| p.10 `1.5` Short-circuit duration (`1 \| 1 \| 3` sec) | `1 \| 1 \| (blank)` | `(blank) \| (blank) \| (blank)` | `(blank) \| 1 \| 3` |
+| p.10 `1.9` Aux insulation (`2 \| 2 \| 2` kV) | `2 \| t \| 2` | `2 \| 2 \| 2` | `2 \| 2 \| 2` |
+| p.12 `3.14` Rated break time (`≤50 \| ≤50 \| ≤70` ms) | `≤50 \| ≤50 \| ≤70` | `≤50 \| ≤50 \| ≤70` | `≤50 \| K50 \| ≤70` |
+| p.12 `3.14 i.` Arcing time (`≤20 \| ≤20 \| ≤20` ms) | `(blank) \| 320 \| ≤20` | `20 \| 20 \| 520` | `≤20 \| 20 \| ≤20` |
+| p.12 `3.17` Closing coils (`1/phase \| 1 \| 1`) | `1/phase Hydraulic \| 1 \| 1` | `1/phase Hydraulic \| (blank) \| (blank)` | `1/phase Hydraulic \| 1 \| (blank)` |
+| p.14 `8.1` VT poles (`3 \| 3 \| 3`) | `3 \| 3 \| (blank)` | `3 \| 3 \| (blank)` | `3 \| 3 \| (blank)` |
+| p.14 `8.3` VT primary (`220/√3 \| 66/√3 \| 22/√3` kV) | `220/√3 \| 66/√3 \| 213` | `220/√3 \| 66/√3 \| 22/13` | `220/√3 \| 66/√3 \| 22/13` |
+| p.14 `8.5` VT secondary (`100/√3` V across 7 cells) | 5/7 (`100/3` ×2) | 7/7 exact | 7/7 exact |
+
+- **Note on `RapidOcrOptions`**: Valid `model_size` values in `docling 2.158.0` are `'tiny'`, `'small'`, and `'medium'` (`'large'` raises a Pydantic validation error).
+
+### Engineering Verdict & Design Implications
+- **Current build & standalone local OCR are NOT yet safe for unreviewed GLO/SLD engineering sign-off**:
+  - Even with `medium @ 3x + autocontrast`, single-digit table cells (`1`, `3`) still occasionally drop blank, radical fractions on faded ~140 DPI scans misread silently (`22/√3` → `22/13` or `213`), and inequality symbols misread (`≤20` → `320`/`520`, `≤50` → `K50`).
+  - GPU acceleration (`cu126`) accelerates throughput on large documents, but does not change OCR model accuracy—accuracy requires verification/guardrail layers.
+  - Existing `core/pipeline.py` can truncate wide Markdown tables mid-table without repeating column headers (`220 kV | 66 kV | 22 kV`), and `core/groq_extractor.py::_subject_matches` currently only enforces device proximity for Surge Arrester and GIS Bays.
+- **Recommended 3-layer zero-silent-error architecture (awaiting user approval before code edits)**:
+  1. **Layer 1 (Local Docling + Preprocessing)**: Digital fast-path (`PyMuPDF`), blank-divider filtering, margin-punch cropping, automatic `0/90/270` upright rotation, page-chunked Docling (`page_range`), optional CUDA GPU swap, and exact `<!-- PDF_PAGE: N -->` + multi-PDF filename provenance.
+  2. **Layer 2 (Targeted Verification on ~10–30 SLD Candidate Pages)**: Cross-check only the candidate schedule pages that feed SLD/GLO rows using either a Vision LLM table verifier (comparing OCR vs. Vision and flagging every discrepancy) or dual-pass OCR + cropped table image snippets saved alongside each Excel/JSON row.
+  3. **Layer 3 (Engineering Guardrails & Review Gate)**: Automated domain sanity rules (flagging impossible values like `22/13`, `213`, `100/3`, `320`/`520` ms arcing time, missing single-digit cells, non-ASCII/stray glyphs in numeric cells), table-header-preserving context chunking in `core/pipeline.py`, expanded `_subject_matches`, and mandatory human confirmation before data flows into GLO/SLD/CAD.
+
+### Next Steps
+- Present the GPU explanation, measured accuracy table, and exact code-change / dry-run blueprint to the user.
+- Obtain user confirmation on Layer 2 preference (Vision AI cross-check vs. 100% local dual-check + snippet review) and optional CUDA PyTorch install before editing any `.py` source code.
